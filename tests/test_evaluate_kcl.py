@@ -93,6 +93,7 @@ async def test_all_outputs_share_execution_and_have_wire_safe_content(
         }
     )
     assert result["ok"]
+    assert not response.is_error
     assert result["real_execution"]["status"] == "succeeded"
     assert result["inspection"]["physical_properties"]["volume"] == {
         "value": 12.5,
@@ -151,7 +152,7 @@ async def test_partial_outputs_do_not_retry_geometry(bindings, tmp_path):
         [SimpleNamespace(name="part.step", contents=b"step")],
         RuntimeError("export failed"),
     ]
-    _, result = await call(
+    response, result = await call(
         {
             "kcl_code": "x = 1",
             "snapshot_request": {},
@@ -163,11 +164,71 @@ async def test_partial_outputs_do_not_retry_geometry(bindings, tmp_path):
         }
     )
     assert result["ok"]
+    assert response.is_error
     assert result["inspection"]["rendered_snapshots_status"] == "failed"
     assert result["inspection"]["physical_analysis_status"] == "failed"
     assert [e["status"] for e in result["exports"]] == ["succeeded", "failed"]
     assert Path(result["exports"][0]["files"][0]).read_bytes() == b"step"
     bindings.opened.assert_awaited_once()
+    bindings.session.close.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("request_name", "request_data", "operation", "status", "errors", "key"),
+    [
+        (
+            "snapshot_request",
+            {},
+            "snapshots",
+            "rendered_snapshots_status",
+            "snapshot_errors",
+            "isometric",
+        ),
+        (
+            "physical_properties_request",
+            {"properties": ["volume"]},
+            "measure",
+            "physical_analysis_status",
+            "physical_property_errors",
+            "volume",
+        ),
+    ],
+)
+async def test_inspection_failure_reaches_the_mcp_client(
+    bindings, request_name, request_data, operation, status, errors, key
+):
+    message = "The modeling engine could not complete this inspection."
+    getattr(bindings.session, operation).side_effect = kcl.KclError(message)
+
+    response, result = await call({"kcl_code": "x = 1", request_name: request_data})
+
+    assert result["ok"]
+    assert result["inspection"][status] == "failed"
+    assert result["inspection"][errors][key] == message
+    assert response.is_error
+
+
+@pytest.mark.asyncio
+async def test_export_only_failure_reaches_the_mcp_client(bindings, tmp_path):
+    message = "The export failed. Contact Zoo support to get help."
+    bindings.session.export.side_effect = kcl.KclError(message)
+
+    response, result = await call(
+        {
+            "kcl_code": "x = 1",
+            "exports": [{"format": "step", "destination_dir": str(tmp_path)}],
+        }
+    )
+
+    assert result["ok"]
+    assert result["exports"][0]["status"] == "failed"
+    assert result["exports"][0]["error"] == message
+    assert isinstance(response.content[0], TextContent)
+    assert message in response.content[0].text
+    assert response.is_error
+    assert not list(tmp_path.iterdir())
+    bindings.session.export.assert_awaited_once()
     bindings.session.close.assert_awaited_once()
 
 

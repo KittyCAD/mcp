@@ -64,11 +64,15 @@ from kittycad.models.ok_web_socket_response_data import (
 )
 from kittycad.models.success_web_socket_response import SuccessWebSocketResponse
 from kittycad.models.uuid import Uuid
+from mcp.server.mcpserver.exceptions import ToolError
+from mcp.types import CallToolResult
 from pydantic import ValidationError
 from websockets.asyncio.server import serve
 from websockets.exceptions import ConnectionClosedError
 
 from zoo_mcp import ZooMCPException, zoo_tools
+from zoo_mcp.client_config import ZooClientConfig, use_client_config
+from zoo_mcp.server import mcp
 
 
 @pytest_asyncio.fixture(autouse=True)
@@ -298,6 +302,84 @@ async def test_send_modeling_command_raises_readable_message_for_own_failure():
     message = str(exc_info.value)
     assert "bad_request: No such entity exists" in message
     assert "errors=" not in message
+
+
+@pytest.mark.asyncio
+async def test_query_preserves_an_api_error_code_newer_than_the_sdk(monkeypatch):
+    websocket = AsyncMock()
+    message = "The engine cannot read this entity."
+
+    async def recv():
+        request = _sent_request(websocket)
+        return json.dumps(
+            {
+                "request_id": request.cmd_id,
+                "success": False,
+                "errors": [{"error_code": "new_engine_error", "message": message}],
+            }
+        )
+
+    websocket.recv.side_effect = recv
+    monkeypatch.setattr(
+        zoo_tools, "_open_modeling_websocket", AsyncMock(return_value=websocket)
+    )
+    with use_client_config(ZooClientConfig("test-token")):
+        session_id = await zoo_tools.zoo_start_modeling_session()
+        with pytest.raises(ToolError, match=f"new_engine_error: {re.escape(message)}"):
+            await mcp.call_tool(
+                "entity_get_index", {"entity_id": "entity-id", "session_id": session_id}
+            )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("session_failure", [False, True])
+async def test_execute_kcl_preserves_modeling_failure(monkeypatch, session_failure):
+    websocket = AsyncMock()
+    sent = asyncio.Event()
+    frames = []
+    message = "Hosted KCL execution is temporarily unavailable."
+
+    async def send(_payload):
+        sent.set()
+
+    async def recv():
+        await sent.wait()
+        if not frames:
+            request_id = json.loads(websocket.send.call_args.args[0])["request_id"]
+            frames.extend(
+                (
+                    _failure_frame(None if session_failure else request_id, message),
+                    json.dumps(
+                        {
+                            "request_id": request_id,
+                            "success": True,
+                            "resp": {
+                                "type": "exec_kcl_project",
+                                "data": {"result": {"ok": {"artifact_graph": {}}}},
+                            },
+                        }
+                    ),
+                )
+            )
+        return frames.pop(0)
+
+    websocket.send.side_effect = send
+    websocket.recv.side_effect = recv
+    monkeypatch.setattr(
+        zoo_tools, "_open_modeling_websocket", AsyncMock(return_value=websocket)
+    )
+    with use_client_config(ZooClientConfig("test-token")):
+        session_id = await zoo_tools.zoo_start_modeling_session()
+        response = await mcp.call_tool(
+            "execute_kcl", {"kcl_code": "x = 1", "session_id": session_id}
+        )
+
+    assert isinstance(response, CallToolResult)
+    assert response.structured_content is not None
+    result = response.structured_content["result"]
+    assert result["real_execution"]["status"] == "failed"
+    assert message in result["real_execution"]["diagnostics"]["error"][0]
+    assert response.is_error
 
 
 @pytest.mark.asyncio
@@ -1730,4 +1812,6 @@ async def test_trace_observation_preserves_sdk_validation_error():
     websocket = AsyncMock()
     websocket.recv.return_value = "invalid JSON"
     with pytest.raises(ValidationError):
-        await zoo_tools._recv_modeling_frame(websocket, zoo_tools._Deadline(), "test")
+        await zoo_tools._recv_modeling_frame(
+            websocket, zoo_tools._Deadline(), "test", ()
+        )

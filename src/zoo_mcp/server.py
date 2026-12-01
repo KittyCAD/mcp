@@ -15,7 +15,7 @@ from contextlib import asynccontextmanager
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from types import FrameType
-from typing import Annotated, Literal, TypeAlias, TypeVar
+from typing import Annotated, Literal, TypeAlias, TypedDict, TypeVar
 from uuid import UUID
 
 import kcl
@@ -99,7 +99,7 @@ from kittycad.models.uuid import Uuid
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolResult, ImageContent, TextContent, ToolAnnotations
-from pydantic import ConfigDict, Field, FiniteFloat, with_config
+from pydantic import ConfigDict, Field, FiniteFloat, TypeAdapter, with_config
 
 from zoo_mcp import ZooMCPException, cloud_libraries, logger
 from zoo_mcp.auth import LoginError, auth_command, start_saved_login
@@ -558,12 +558,16 @@ async def convert_cad_file(
         return f"There was an error converting the CAD file: {e}"
 
 
+class ExecuteKclOutput(TypedDict):
+    result: ResultZooExecuteKcl
+
+
 @mcp.tool()
 async def execute_kcl(
     kcl_code: str | None = None,
     kcl_path: str | None = None,
     session_id: str | None = None,
-) -> ResultZooExecuteKcl:
+) -> Annotated[CallToolResult, ExecuteKclOutput]:
     """Execute KCL code given a string of KCL code or a path to a KCL project. Either kcl_code or kcl_path must be provided. If kcl_path is provided, it should point to a .kcl file or a directory containing a main.kcl file.
 
     Prefer evaluate_kcl when execution, measurements, snapshots, or exports are
@@ -596,10 +600,16 @@ async def execute_kcl(
 
     logger.info("execute_kcl tool called")
 
-    return await zoo_execute_kcl(
+    result = await zoo_execute_kcl(
         kcl_code=kcl_code,
         kcl_path=kcl_path,
         session_id=session_id,
+    )
+    data = TypeAdapter(ResultZooExecuteKcl).dump_python(result, mode="json")
+    return CallToolResult(
+        structured_content={"result": data},
+        content=[TextContent(type="text", text=json.dumps(data))],
+        is_error=not result.ok,
     )
 
 
@@ -838,8 +848,9 @@ async def evaluate_kcl(
 
     Returns structured execution/inspection outcomes and per-export statuses and
     file paths, plus an inline image when requested and available. ok describes
-    execution only: inspect output statuses for partial failures. Output failures
-    never rerun geometry; successful outputs remain available.
+    execution only. The tool reports an error if execution or any requested
+    snapshot, measurement, or export fails.
+    Output failures never rerun geometry; successful outputs remain available.
     """
     if (kcl_code is None) == (kcl_path is None):
         raise ToolError("Provide exactly one of kcl_code or kcl_path")
@@ -856,10 +867,15 @@ async def evaluate_kcl(
     )
     data = asdict(result)
     image_bytes = data["inspection"].pop("rendered_snapshot")
+    output_failed = (
+        result.inspection.rendered_snapshots_status in ("failed", "partial")
+        or result.inspection.physical_analysis_status in ("failed", "partial")
+        or any(export.status == "failed" for export in result.exports)
+    )
     response = CallToolResult(
         structured_content=data,
         content=[TextContent(type="text", text=json.dumps(data))],
-        is_error=not result.ok,
+        is_error=not result.ok or output_failed,
     )
     if image_bytes is not None:
         response.content.append(encode_image(image_bytes))
