@@ -1714,7 +1714,7 @@ ResultZooExecuteKcl: TypeAlias = ResultZooExecuteKclLocal | ResultZooExecuteKclR
 
 @dataclass(frozen=True)
 class KclExportRequest:
-    format: Literal["fbx", "glb", "gltf", "obj", "ply", "step", "stl"]
+    format: Literal["fbx", "glb", "gltf", "obj", "ply", "sldprt", "step", "stl"]
     destination_dir: str
 
 
@@ -2209,7 +2209,10 @@ def _prepare_evaluation_exports(
     results: list[KclExportResult] = []
     destinations: set[Path] = set()
     for request in requests:
-        if request.format not in KCLExportFormat.formats.value:
+        if (
+            request.format != "sldprt"
+            and request.format not in KCLExportFormat.formats.value
+        ):
             raise ValueError(f"Unsupported export format: {request.format}")
         if not request.destination_dir.strip():
             raise ValueError("Export destination_dir must not be empty")
@@ -2286,7 +2289,12 @@ async def _collect_session_exports(
 ) -> None:
     for result in exports:
         try:
-            files = await session.export(KCLExportFormat.formats.value[result.format])
+            if result.format == "sldprt":
+                files = await session.export_sldprt()
+            else:
+                files = await session.export(
+                    KCLExportFormat.formats.value[result.format]
+                )
             # A cancelled thread must finish before the caller closes its scope;
             # otherwise it could still be writing after cancellation is reported.
             pending = asyncio.create_task(
@@ -2304,7 +2312,12 @@ async def _collect_session_exports(
             result.status = "succeeded"
         except Exception as error:
             result.status = "failed"
-            result.error = str(error)
+            message = (
+                error.args[0]
+                if isinstance(error, kcl.KclError) and error.args
+                else None
+            )
+            result.error = message if isinstance(message, str) else str(error)
 
 
 async def _execute_kcl_with_preflight(

@@ -844,7 +844,9 @@ async def evaluate_kcl(
     exports: Optional format/destination_dir pairs. Each format needs a separate,
         non-overlapping directory, created if missing. Returned bundle filenames
         are preserved; existing files are not overwritten. Request final formats
-        together rather than executing separately for each export.
+        together rather than executing separately for each export. Use sldprt
+        for a native SolidWorks part when enabled for your account or
+        organization.
 
     Returns structured execution/inspection outcomes and per-export statuses and
     file paths, plus an inline image when requested and available. ok describes

@@ -20,6 +20,7 @@ from zoo_mcp.zoo_tools import KclExportRequest, zoo_evaluate_kcl
 
 class EvaluationSession(Session):
     export: AsyncMock
+    export_sldprt: AsyncMock
 
 
 @pytest.mark.asyncio
@@ -59,6 +60,9 @@ def bindings(monkeypatch):
                 name=f"model.{str(fmt).split('.')[-1].lower()}", contents=b"model"
             )
         ]
+    )
+    session.export_sldprt = AsyncMock(
+        return_value=[SimpleNamespace(name="part.sldprt", contents=b"part")]
     )
     mock = AsyncMock(return_value=Outcome())
     opened = AsyncMock(return_value=session)
@@ -230,6 +234,39 @@ async def test_export_only_failure_reaches_the_mcp_client(bindings, tmp_path):
     assert not list(tmp_path.iterdir())
     bindings.session.export.assert_awaited_once()
     bindings.session.close.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "failure",
+    [
+        None,
+        "SolidWorks export is not enabled for this account. Contact Zoo support.",
+    ],
+)
+async def test_solidworks_export_uses_the_native_binding(bindings, tmp_path, failure):
+    if failure is not None:
+        bindings.session.export_sldprt.side_effect = kcl.KclError(failure, False)
+
+    response, result = await call(
+        {
+            "kcl_code": "x = 1",
+            "exports": [{"format": "sldprt", "destination_dir": str(tmp_path)}],
+        }
+    )
+
+    bindings.session.export_sldprt.assert_awaited_once_with()
+    bindings.session.export.assert_not_awaited()
+    export = result["exports"][0]
+    if failure is None:
+        assert not response.is_error
+        assert export["status"] == "succeeded"
+        assert Path(export["files"][0]).read_bytes() == b"part"
+    else:
+        assert response.is_error
+        assert export["status"] == "failed"
+        assert export["error"] == failure
+        assert not list(tmp_path.iterdir())
 
 
 @pytest.mark.asyncio
