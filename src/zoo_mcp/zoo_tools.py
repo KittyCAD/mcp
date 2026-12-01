@@ -10,7 +10,7 @@ import stat
 import zipfile
 import zlib
 from collections import OrderedDict
-from collections.abc import AsyncGenerator, Awaitable, Callable, Generator
+from collections.abc import AsyncGenerator, Awaitable, Callable, Collection, Generator
 from contextlib import asynccontextmanager, contextmanager, suppress
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -3119,22 +3119,17 @@ async def _exec_kcl_project(
 
     # This response is not represented in the generated SDK yet.
     while True:
-        remaining = deadline.remaining
-        if remaining <= 0:
-            raise _modeling_timeout(deadline, "KCL project execution")
-        try:
-            raw_response = await asyncio.wait_for(ws.recv(), timeout=remaining)
-        except TimeoutError as error:
-            raise _modeling_timeout(deadline, "KCL project execution") from error
-        try:
-            response = json.loads(raw_response)
-        except (TypeError, json.JSONDecodeError):
+        _, response = await _recv_modeling_raw_frame(
+            ws, deadline, "KCL project execution"
+        )
+        if not isinstance(response, dict):
             continue
-        _observe_modeling_frame(response)
+        if _skip_unrelated_modeling_failure(response, (request_id,)):
+            continue
         if response.get("request_id") != request_id:
             continue
-        if not response.get("success", False):
-            raise ZooMCPException("Failed to execute KCL project")
+        if response.get("success") is not True:
+            raise ZooMCPException("KCL project execution returned an invalid response")
         payload = response.get("resp", {})
         if payload.get("type") != "exec_kcl_project":
             continue
@@ -3669,30 +3664,20 @@ async def zoo_face_info(
         face_get_position: FaceGetPosition | Literal[False] = False
         face_get_gradient: FaceGetGradient | Literal[False] = False
         face_get_center: FaceGetCenter | Literal[False] = False
+        expected_ids = {
+            cmd_id_face_get_position,
+            cmd_id_face_get_gradient,
+            cmd_id_face_get_center,
+        }
 
         while (
             face_get_position is False
             or face_get_gradient is False
             or face_get_center is False
         ):
-            message = (await _recv_modeling_frame(ws, deadline, "face info")).root
-
-            # Match on request_id first; see _send_modeling_command.
-            request_id = getattr(message, "request_id", None)
-            expected_ids = {
-                cmd_id_face_get_position,
-                cmd_id_face_get_gradient,
-                cmd_id_face_get_center,
-            }
-
-            if not isinstance(message, SuccessWebSocketResponse):
-                if request_id is None or request_id in expected_ids:
-                    raise ZooMCPException(_format_websocket_failure(message))
-                continue
-
-            if request_id not in expected_ids:
-                continue
-
+            message = await _recv_modeling_frame(
+                ws, deadline, "face info", expected_ids
+            )
             response = message.resp.root
             if not isinstance(response, OptionModeling):
                 raise ZooMCPException("Received an unexpected websocket response")
@@ -3763,7 +3748,7 @@ async def _recv_modeling_raw_frame(
     ws: ClientConnection,
     deadline: _Deadline,
     description: str,
-) -> str | bytes:
+) -> tuple[str | bytes, object]:
     """Read one frame, bounded by what is left of the whole call's budget.
 
     A live session interleaves unsolicited frames every few seconds. Applying
@@ -3781,20 +3766,35 @@ async def _recv_modeling_raw_frame(
     try:
         response = json.loads(raw_response)
     except (TypeError, ValueError):
-        # Let the SDK raise its original validation error below.
-        pass
+        response = None
     else:
         _observe_modeling_frame(response)
-    return raw_response
+    return raw_response, response
 
 
 async def _recv_modeling_frame(
     ws: ClientConnection,
     deadline: _Deadline,
     description: str,
-) -> WebSocketResponse:
-    raw_response = await _recv_modeling_raw_frame(ws, deadline, description)
-    return WebSocketResponse.model_validate_json(raw_response)
+    command_ids: Collection[ModelingCmdId],
+) -> SuccessWebSocketResponse:
+    while True:
+        raw_response, response = await _recv_modeling_raw_frame(
+            ws, deadline, description
+        )
+        if isinstance(response, dict):
+            if _skip_unrelated_modeling_failure(response, command_ids):
+                continue
+            if (
+                response.get("success") is True
+                and response.get("request_id") not in command_ids
+            ):
+                continue
+
+        message = WebSocketResponse.model_validate_json(raw_response).root
+        if not isinstance(message, SuccessWebSocketResponse):
+            raise ZooMCPException("Received an unexpected websocket response")
+        return message
 
 
 async def _send_modeling_frame(
@@ -3814,17 +3814,27 @@ async def _send_modeling_frame(
         raise _modeling_timeout(deadline, description) from error
 
 
-def _format_websocket_failure(message: object) -> str:
-    """Render an engine failure frame as a readable message, not a model repr."""
-    errors = getattr(message, "errors", None)
-    if not errors:
-        return f"The modeling engine reported a failure: {message}"
+def _skip_unrelated_modeling_failure(
+    response: dict[str, object], command_ids: Collection[ModelingCmdId]
+) -> bool:
+    """Raise matching command or session errors before the SDK validates error codes."""
+    if response.get("success") is not False:
+        return False
+    request_id = response.get("request_id")
+    if request_id is not None and request_id not in command_ids:
+        return True
 
-    rendered = "; ".join(
-        f"{getattr(error, 'error_code', 'error')}: {getattr(error, 'message', error)}"
-        for error in errors
-    )
-    return f"The modeling engine reported a failure: {rendered}"
+    errors = response.get("errors")
+    details = []
+    if isinstance(errors, list):
+        for error in errors:
+            if isinstance(error, dict) and isinstance(
+                message := error.get("message"), str
+            ):
+                code = error.get("error_code", "error")
+                details.append(f"{code}: {message}")
+    message = "; ".join(details) if details else "No error message was provided"
+    raise ZooMCPException(f"The modeling engine reported a failure: {message}")
 
 
 async def _await_modeling_response(
@@ -3835,35 +3845,17 @@ async def _await_modeling_response(
     deadline: _Deadline,
 ) -> _ModelingResponseT:
     """Read until the typed response for ``command_id`` arrives or time runs out."""
-    while True:
-        message = (await _recv_modeling_frame(ws, deadline, response_description)).root
+    message = await _recv_modeling_frame(
+        ws, deadline, response_description, (command_id,)
+    )
+    response = message.resp.root
+    if not isinstance(response, OptionModeling):
+        raise ZooMCPException("Received an unexpected websocket response")
+    modeling_response = response.data.modeling_response.root
 
-        request_id = getattr(message, "request_id", None)
-
-        if not isinstance(message, SuccessWebSocketResponse):
-            # Only raise on a failure that is actually ours. A failure carrying
-            # no request_id is connection-level so it does apply; one for
-            # another command is stale and would report a bogus cause here.
-            if request_id is None or request_id == command_id:
-                raise ZooMCPException(_format_websocket_failure(message))
-            continue
-
-        # Successes must match exactly. A persistent session also carries
-        # unsolicited informational frames (session data, ICE) with no
-        # request_id, and those are not responses to this command.
-        if request_id != command_id:
-            continue
-
-        response = message.resp.root
-        if not isinstance(response, OptionModeling):
-            raise ZooMCPException("Received an unexpected websocket response")
-        modeling_response = response.data.modeling_response.root
-
-        if not isinstance(modeling_response, expected_response):
-            raise ZooMCPException(
-                f"Received an unexpected {response_description} response"
-            )
-        return modeling_response
+    if not isinstance(modeling_response, expected_response):
+        raise ZooMCPException(f"Received an unexpected {response_description} response")
+    return modeling_response
 
 
 async def _send_modeling_command(
