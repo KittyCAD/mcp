@@ -838,8 +838,9 @@ async def evaluate_kcl(
 
     Returns structured execution/inspection outcomes and per-export statuses and
     file paths, plus an inline image when requested and available. ok describes
-    execution only: inspect output statuses for partial failures. Output failures
-    never rerun geometry; successful outputs remain available.
+    execution only: inspect output statuses for partial failures. The tool reports
+    an error if execution fails or an export-only request produces no exports.
+    Output failures never rerun geometry; successful outputs remain available.
     """
     if (kcl_code is None) == (kcl_path is None):
         raise ToolError("Provide exactly one of kcl_code or kcl_path")
@@ -856,10 +857,16 @@ async def evaluate_kcl(
     )
     data = asdict(result)
     image_bytes = data["inspection"].pop("rendered_snapshot")
+    export_only_failure = (
+        snapshot_request is None
+        and physical_properties_request is None
+        and bool(result.exports)
+        and all(export.status == "failed" for export in result.exports)
+    )
     response = CallToolResult(
         structured_content=data,
         content=[TextContent(type="text", text=json.dumps(data))],
-        is_error=not result.ok,
+        is_error=not result.ok or export_only_failure,
     )
     if image_bytes is not None:
         response.content.append(encode_image(image_bytes))
