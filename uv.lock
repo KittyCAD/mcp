@@ -1830,31 +1830,31 @@ wheels = [
 
 [[package]]
 name = "zoo-kcl"
-version = "0.3.198"
+version = "0.3.199"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/91/48/b4a4e2f61db4bc146fdd1153a0e6f997ce901659a51f49861a5e680db003/zoo_kcl-0.3.198.tar.gz", hash = "sha256:bf0a4ef73d8c0e109a06849f11be420ebe110b6307456c906306ee9d903bff3f", size = 1428149, upload-time = "2026-11-24T17:45:15.812Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/7a/cd/01d4f3b09edfc1fe8518cbeaca96527bf148eba1dad864aa6fabd5d88a74/zoo_kcl-0.3.199.tar.gz", hash = "sha256:df722bb71e6f85b44108d283dabbeb44b3184486889c61b5f18cd943a9f93330", size = 1436969, upload-time = "2026-12-02T00:20:13.198Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/02/56/8e9b95c8f942c1e926e222fc45b160eb800d7bbb5db187e938702c2fb7e7/zoo_kcl-0.3.198-cp311-cp311-macosx_11_0_arm64.whl", hash = "sha256:66e3f405993a02af4a2eab2476e2e63b9bb5310e28bc7fdda0577be56d968b65", size = 10275452, upload-time = "2026-11-24T17:44:44.188Z" },
-    { url = "https://files.pythonhosted.org/packages/ef/01/b81a17687b40b5303cd855fd22a6d1dc48ae8606e9496a2e5a45ce311e81/zoo_kcl-0.3.198-cp311-cp311-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:4de1f0bbbcaec4d6d30b43f74405b10739228099be27c8dfcf8dafc990f599ad", size = 10998627, upload-time = "2026-11-24T17:44:46.044Z" },
-    { url = "https://files.pythonhosted.org/packages/d5/6d/775772db0f076dd2f405c8198fdab89c863a3c8ff8309ce01b4408aa6151/zoo_kcl-0.3.198-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:f896e8310b3fc3fb92c5b06d24ed0b5f6f29168a95ab7a3fa62e263c133d3a63", size = 12159478, upload-time = "2026-11-24T17:44:47.88Z" },
-    { url = "https://files.pythonhosted.org/packages/c0/bb/a90b1da8d8460fe4bdf711c7dd7a5b397203d8eb6f4e58a57cc8ce6ca763/zoo_kcl-0.3.198-cp311-cp311-win_amd64.whl", hash = "sha256:4a946a4791e343301fe5d270652533a0a1cb7f04c0951f3ae05d473e5415ce8c", size = 12096893, upload-time = "2026-11-24T17:44:49.522Z" },
-    { url = "https://files.pythonhosted.org/packages/bb/18/975ace71be7701f21e2fc5fd1c5c2cb02103fd10113983a056badf29685b/zoo_kcl-0.3.198-cp312-cp312-macosx_11_0_arm64.whl", hash = "sha256:43bea615ab41aa6f19aab70dc4f0b6ffd9d86dbac5a3b71874154fb85b70c7d8", size = 10268205, upload-time = "2026-11-24T17:44:51.66Z" },
-    { url = "https://files.pythonhosted.org/packages/cf/4c/96da6850f955cb7fd1386d0ec6b7b6ef6dffa3c9dd1bef26b718a5bd9b68/zoo_kcl-0.3.198-cp312-cp312-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:cf9b64d5c1c0a17c1a2708de98165fb03e3d5bf0b57f8b3069faee13219bbda6", size = 10988207, upload-time = "2026-11-24T17:44:53.475Z" },
-    { url = "https://files.pythonhosted.org/packages/64/9e/7fe8b3cff82a4bd255908857c2998a97ea735d1e63650ae785ccb6bb6499/zoo_kcl-0.3.198-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:c0ffb88e3fd9093767f6cec9ffbfea46209a1fe95a1173a75c30f77e9326377c", size = 12154785, upload-time = "2026-11-24T17:44:55.25Z" },
-    { url = "https://files.pythonhosted.org/packages/3f/95/6f31fbfdf5cd7800c4364770be381099a1bf4ae03a2b2d8267a3f34b76c7/zoo_kcl-0.3.198-cp312-cp312-win_amd64.whl", hash = "sha256:82df8bd6ffc6c8abf48e6dc28bcbcd2c050a85e5cba6ee1a68bf0aca2d24c86f", size = 12091461, upload-time = "2026-11-24T17:44:57.421Z" },
-    { url = "https://files.pythonhosted.org/packages/3e/ce/c76abe13b5d57f7ebbf74a9d50f1d58ffb22eecc0783ec7f6a30bed841d0/zoo_kcl-0.3.198-cp313-cp313-macosx_11_0_arm64.whl", hash = "sha256:5bb263d618dad885533a2d59a30818ea58e432c3dcf5f8b569da72ff91d9c92d", size = 10270245, upload-time = "2026-11-24T17:44:59.165Z" },
-    { url = "https://files.pythonhosted.org/packages/2d/49/0a66ed90e7d7ea2a09acf92e89042bfcada6b64e450482a8d0238fd425fd/zoo_kcl-0.3.198-cp313-cp313-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:30fcf78f890d96b3a8c3a986b2d657f5827f2f063bdaf53cbd442cb29034f443", size = 10990737, upload-time = "2026-11-24T17:45:00.976Z" },
-    { url = "https://files.pythonhosted.org/packages/95/82/1edfd2b5222c97f3ac53dfb611f3871d3ef65f56868aa615a0cf96d88423/zoo_kcl-0.3.198-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:98da33b983c9c68ef7012c4e9f5e8d1553945b15aae02315048fc220e03872bc", size = 12157851, upload-time = "2026-11-24T17:45:02.73Z" },
-    { url = "https://files.pythonhosted.org/packages/e0/d2/3ad001530033e8f9cbf02c38120f6d3163ff8aa8c3f351c444e5f813584d/zoo_kcl-0.3.198-cp313-cp313-win_amd64.whl", hash = "sha256:1d0f99e1266c2beb5b50b7a48b893a65b9cba905e17f627468818e1d417d33e3", size = 12090929, upload-time = "2026-11-24T17:45:04.599Z" },
-    { url = "https://files.pythonhosted.org/packages/af/a6/9c6cfd7b1ad560df3f2202b64303743c20408689c5f3b7ec674ea3deb5f0/zoo_kcl-0.3.198-cp314-cp314-macosx_11_0_arm64.whl", hash = "sha256:0abc97e584eb5b4bfb147298725d4f528c7a3da408edc7897896fea4c11ebd2b", size = 10267001, upload-time = "2026-11-24T17:45:06.623Z" },
-    { url = "https://files.pythonhosted.org/packages/e2/e7/8186640ccc4c5819f9c4255d782bc85df46928b9471728b74716393d007b/zoo_kcl-0.3.198-cp314-cp314-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:63d80f508113fcadc4bd2d86b85b61af68bf0d5fd64423a2b1de020a125cdefe", size = 10987004, upload-time = "2026-11-24T17:45:08.342Z" },
-    { url = "https://files.pythonhosted.org/packages/4c/f6/8a62a281abb28bb764eb7d44d3feafa3fe0af83eac36525e091764699dec/zoo_kcl-0.3.198-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:496dd8a62302e8e666406f7aab99242fa4c2447988fabb5069390d7eccfa6d15", size = 12156133, upload-time = "2026-11-24T17:45:10.092Z" },
-    { url = "https://files.pythonhosted.org/packages/bb/95/790f57e0dd884d90323e6dcc88ba74eb13cc548658fe74dbf6f6eec9762f/zoo_kcl-0.3.198-cp314-cp314-win_amd64.whl", hash = "sha256:11e6164eedc51782817bd7235be410fe37ad680d2b6639ca0395f2fe0bd58295", size = 12090332, upload-time = "2026-11-24T17:45:11.949Z" },
+    { url = "https://files.pythonhosted.org/packages/0e/1e/4ef9b906d43b579cd00e88b4cb97c8c8fb5fcba153f6e2a931dfa538a0d8/zoo_kcl-0.3.199-cp311-cp311-macosx_11_0_arm64.whl", hash = "sha256:4d8d171bedbb7fc7c3c472959f65659bec84f700cb544145ac5e8956b11c4019", size = 10386204, upload-time = "2026-12-02T00:19:40.593Z" },
+    { url = "https://files.pythonhosted.org/packages/95/65/5232acf26b372e2d6b29672a122180375204d251b047034a9c69940aaa04/zoo_kcl-0.3.199-cp311-cp311-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:6cf40a644e48bbc143bc95366894e960037b43a17f0a22005d4cb87f30b36ae3", size = 11099455, upload-time = "2026-12-02T00:19:42.58Z" },
+    { url = "https://files.pythonhosted.org/packages/01/47/7eec0556c8688a3c213d7f230625b866e7887c0cbbddda5f4dace2882da8/zoo_kcl-0.3.199-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:cc1a502ffa1dc990b6967c0c10fd9d754b759cbc15c31dacb4fc31e6f6812642", size = 12272521, upload-time = "2026-12-02T00:19:44.806Z" },
+    { url = "https://files.pythonhosted.org/packages/37/8f/dd62203cfb7b2f0849caadd06cb3c59414b2b63497a815380bd33d6ccae4/zoo_kcl-0.3.199-cp311-cp311-win_amd64.whl", hash = "sha256:89f337f1275f6e3dfb2861bbdc2359a8d4f8c8aace9a7b65b63f1d243c5b9f2f", size = 12229311, upload-time = "2026-12-02T00:19:46.81Z" },
+    { url = "https://files.pythonhosted.org/packages/27/b5/2c7ed6a9f658a0600c94216e36238c5766888027fe2b5c6892e583779f9f/zoo_kcl-0.3.199-cp312-cp312-macosx_11_0_arm64.whl", hash = "sha256:1cbca0cf0b3b5e1f3b1a5a5d8602fbd84de59aaa6f4e933b13a4a3f3dce1a6fd", size = 10370139, upload-time = "2026-12-02T00:19:48.627Z" },
+    { url = "https://files.pythonhosted.org/packages/2e/ca/d98ae7512ff3f72936a6ef814dad89efb80d43cd5861fcf5a1f7b1c299bf/zoo_kcl-0.3.199-cp312-cp312-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:98a3c7cb260521f70206a42f9646f5db801db4cd1008d37e91353a7cb78910c9", size = 11079133, upload-time = "2026-12-02T00:19:50.354Z" },
+    { url = "https://files.pythonhosted.org/packages/55/11/a86ce514318fde784e94e880d75064333a307f8f0d12a867c2652c43bc08/zoo_kcl-0.3.199-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:b8b4bf5ddaaa0df70d98de6c842d2b6b3e08e6a4f79525bb336f7adf2e9603b1", size = 12263573, upload-time = "2026-12-02T00:19:52.1Z" },
+    { url = "https://files.pythonhosted.org/packages/86/5d/1b7ca9268c68cac90e5f333759805259f3aafec131767331aea2d3b5eb20/zoo_kcl-0.3.199-cp312-cp312-win_amd64.whl", hash = "sha256:298bfdb265e61b4aede858da286d0e7dd9b06b0bc7de519096155a1512244f88", size = 12223325, upload-time = "2026-12-02T00:19:53.731Z" },
+    { url = "https://files.pythonhosted.org/packages/f4/fa/dbbe6cd796a90da11aca9ede4c40b0f91aaa4c51a016bdeb713b0dd7f8ab/zoo_kcl-0.3.199-cp313-cp313-macosx_11_0_arm64.whl", hash = "sha256:0195b0ef44056ff493f5043d0a6f85b9d36b49e0fe5e24435d0b7dbb6d5b2d78", size = 10364475, upload-time = "2026-12-02T00:19:55.783Z" },
+    { url = "https://files.pythonhosted.org/packages/2e/fb/7af7b6e772f77a36d664254ee0b8bdaf866de1da9ec7ba0e8920fd7e189c/zoo_kcl-0.3.199-cp313-cp313-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:14ded6cef8d20ff5fff783df3ab953cc0f4b4d5920a048f10bc35abcc22f265a", size = 11072974, upload-time = "2026-12-02T00:19:57.69Z" },
+    { url = "https://files.pythonhosted.org/packages/46/8f/458d32a9a4eef277db870d1b308cd2906c9b36617a35072017f7182378e6/zoo_kcl-0.3.199-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:93e69f632c673bf6585ab4be51fd8d22070f24ff6423e5dbde442ebdfd0e7d34", size = 12261017, upload-time = "2026-12-02T00:19:59.578Z" },
+    { url = "https://files.pythonhosted.org/packages/ab/29/fa9041e66a91a8994351e9b20276584bb0b51c73da3c936d68b33aa9cdcc/zoo_kcl-0.3.199-cp313-cp313-win_amd64.whl", hash = "sha256:74695a7d3f75d1a5a016bfcb2588a05c53e1433322d3cf96fd64a12387d68d3d", size = 12221498, upload-time = "2026-12-02T00:20:01.399Z" },
+    { url = "https://files.pythonhosted.org/packages/8f/62/e422c779c03d7495f06176be65f12221a23199b4b002007477e0321afd87/zoo_kcl-0.3.199-cp314-cp314-macosx_11_0_arm64.whl", hash = "sha256:f7a79f9e61f7d55e20262ccbd347b967d8a4414e7ea8fef3e4d7fa7286282123", size = 10366045, upload-time = "2026-12-02T00:20:03.277Z" },
+    { url = "https://files.pythonhosted.org/packages/b4/7d/466a2d0e83dbe17491d53703c4705ad0e76b38fc283b5d142b850c9a8831/zoo_kcl-0.3.199-cp314-cp314-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:31d55275c91c44541c8fc323712e399ae909deb72c3ea0078c8468a3314d115c", size = 11070345, upload-time = "2026-12-02T00:20:04.944Z" },
+    { url = "https://files.pythonhosted.org/packages/9b/f8/12215ec783cb8f4002d897fef0db14065c1c380080b6bafe7a2a13bd787a/zoo_kcl-0.3.199-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:5417dc99a08e43e874267ed50e4280ed106f8b8035625d1fdca0a4de33e83bda", size = 12260203, upload-time = "2026-12-02T00:20:06.82Z" },
+    { url = "https://files.pythonhosted.org/packages/b7/2b/2219141da2fedad22a6bb2a67741ff5a27274854c0186d1f4f808ab171a2/zoo_kcl-0.3.199-cp314-cp314-win_amd64.whl", hash = "sha256:e584b7e33b6ae37dede473525e73c49f11188ce45a1dc84deda8f9d8a5bfcc05", size = 12222945, upload-time = "2026-12-02T00:20:09.629Z" },
 ]
 
 [[package]]
 name = "zoo-mcp"
-version = "0.38.1"
+version = "0.39.0"
 source = { editable = "." }
 dependencies = [
     { name = "aiofiles" },
@@ -1904,7 +1904,7 @@ requires-dist = [
     { name = "truststore", specifier = "<1.0" },
     { name = "typing-extensions", specifier = ">=4.12" },
     { name = "websockets", specifier = ">=14.1,<18.0" },
-    { name = "zoo-kcl", specifier = ">=0.3.197" },
+    { name = "zoo-kcl", specifier = ">=0.3.199" },
 ]
 
 [package.metadata.requires-dev]
