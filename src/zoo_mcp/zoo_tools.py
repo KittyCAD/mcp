@@ -26,7 +26,6 @@ from typing import (
     TypeAlias,
     TypeVar,
     cast,
-    runtime_checkable,
 )
 from urllib.parse import urlencode, urlsplit, urlunsplit
 from uuid import UUID, uuid4
@@ -2292,22 +2291,12 @@ def _write_evaluation_export(files: list[kcl.RawFile], destination: Path) -> lis
     return [str(target) for target in targets]
 
 
-@runtime_checkable
-class _SolidWorksExportSession(Protocol):
-    async def export_sldprt(self) -> list[kcl.RawFile]: ...
-
-
 async def _collect_session_exports(
     session: kcl.KclSession, exports: list[KclExportResult]
 ) -> None:
     for result in exports:
         try:
             if result.format == "sldprt":
-                if not isinstance(session, _SolidWorksExportSession):
-                    raise ZooMCPException(
-                        "SolidWorks export requires a newer zoo-kcl package. "
-                        "Install a zoo-kcl release with SolidWorks support and try again."
-                    )
                 files = await session.export_sldprt()
             else:
                 files = await session.export(

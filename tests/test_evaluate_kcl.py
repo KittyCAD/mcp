@@ -270,30 +270,6 @@ async def test_solidworks_export_uses_the_native_binding(bindings, tmp_path, fai
 
 
 @pytest.mark.asyncio
-async def test_solidworks_export_reports_installation_upgrade(
-    bindings, tmp_path, monkeypatch
-):
-    monkeypatch.delattr(bindings.session, "export_sldprt")
-
-    response, result = await call(
-        {
-            "kcl_code": "x = 1",
-            "exports": [{"format": "sldprt", "destination_dir": str(tmp_path)}],
-        }
-    )
-
-    expected = "SolidWorks export requires a newer zoo-kcl package."
-    assert response.is_error
-    assert result["exports"][0]["status"] == "failed"
-    assert expected in result["exports"][0]["error"]
-    assert isinstance(response.content[0], TextContent)
-    assert expected in response.content[0].text
-    assert not list(tmp_path.iterdir())
-    bindings.session.export.assert_not_awaited()
-    bindings.session.close.assert_awaited_once()
-
-
-@pytest.mark.asyncio
 @pytest.mark.parametrize("stage", ["snapshots", "measure", "export"])
 async def test_cancellation_closes_session(bindings, tmp_path, stage):
     getattr(bindings.session, stage).side_effect = asyncio.CancelledError()
