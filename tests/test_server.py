@@ -2054,6 +2054,28 @@ async def test_collapsed_snapshot_tools_are_gone():
 
 
 @pytest.mark.asyncio
+async def test_catalog_advertises_explicit_tool_effects():
+    annotations = {}
+    for tool in await mcp.list_tools():
+        assert tool.annotations is not None, tool.name
+        annotations[tool.name] = tool.annotations
+        hints = tool.annotations.model_dump(by_alias=True, exclude_unset=True)
+        for key in ("readOnlyHint", "destructiveHint", "openWorldHint"):
+            assert isinstance(hints.get(key), bool), (tool.name, key)
+        assert not (hints["readOnlyHint"] and hints["destructiveHint"]), tool.name
+
+    # Optional save/export modes and the independently registered job tools
+    # must be represented in the same catalog that clients discover.
+    for name in ("snapshot", "format_kcl", "cancel_job_execution", "project_cp"):
+        assert annotations[name].destructive_hint is True
+    for name in ("evaluate_kcl", "use_job_execution_artifact", "calculate_volume"):
+        assert annotations[name].read_only_hint is False
+        assert annotations[name].destructive_hint is False
+    assert annotations["get_kcl_sample"].open_world_hint is True
+    assert annotations["list_org_datasets"].open_world_hint is False
+
+
+@pytest.mark.asyncio
 async def test_text_to_cad_tools_are_not_registered():
     tools = await mcp.list_tools()
     tool_names = {tool.name for tool in tools}
