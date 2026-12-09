@@ -2068,7 +2068,12 @@ async def test_catalog_advertises_explicit_tool_effects():
     # must be represented in the same catalog that clients discover.
     for name in ("snapshot", "format_kcl", "cancel_job_execution", "project_cp"):
         assert annotations[name].destructive_hint is True
-    for name in ("evaluate_kcl", "use_job_execution_artifact", "calculate_volume"):
+    for name in (
+        "evaluate_kcl",
+        "use_job_execution_artifact",
+        "calculate_volume",
+        "get_sketch_constraint_status",
+    ):
         assert annotations[name].read_only_hint is False
         assert annotations[name].destructive_hint is False
     assert annotations["get_kcl_sample"].open_world_hint is True

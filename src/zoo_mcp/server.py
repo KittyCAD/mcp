@@ -1012,12 +1012,15 @@ async def format_kcl(
         return f"There was an error formatting the KCL: {e}"
 
 
-@mcp.tool(annotations=_READ_ONLY)
+@mcp.tool(annotations=_WRITE)
 async def get_sketch_constraint_status(
     kcl_code: str | None = None,
     kcl_path: str | None = None,
 ) -> dict | str:
     """Execute KCL and return a report of sketch constraint status. Either kcl_code or kcl_path must be provided. If kcl_path is provided, it should point to a .kcl file or a directory containing a main.kcl file.
+
+    Opens a hosted Zoo modeling session to generate the report. This can
+    consume Zoo API allowance. The session closes after the report is collected.
 
     Sketches are grouped by constraint status: fully_constrained, under_constrained, over_constrained, and errors.
     Each sketch entry includes the sketch name, status, free_count (under-constrained segments), conflict_count (over-constrained segments), and total_count (total segments analyzed).
