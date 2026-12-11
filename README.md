@@ -6,10 +6,12 @@ An [MCP server](https://modelcontextprotocol.io/docs/getting-started/intro) hous
 
 ## Connect to the hosted server in Claude
 
-In Claude, open **Settings → Connectors**, add a custom connector named **Zoo**,
-and enter `https://api.zoo.dev/mcp` as its URL. Choose **Connect**, sign in to
-Zoo, and approve access. On a Team or Enterprise workspace, an owner adds the
-custom connector before members connect their own Zoo accounts.
+Open Claude’s [Connectors directory](https://claude.ai/customize/connectors)
+and choose **Add → Add custom connector**. Enter `https://api.zoo.dev/mcp`,
+name the connector **Zoo**, and keep the detected OAuth settings. Choose
+**Connect**, sign in to Zoo, and approve access. On a Team or Enterprise
+workspace, an owner can add the connector for members to connect their own Zoo
+accounts. [Claude’s setup instructions](https://claude.com/docs/connectors/custom/add-unlisted)
 
 Try “Use Zoo to model a solid 20 mm cube, show an isometric view, and measure
 its volume in mm³.” The expected volume is 8,000 mm³. To work with an existing
