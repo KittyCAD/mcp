@@ -4,7 +4,18 @@ An [MCP server](https://modelcontextprotocol.io/docs/getting-started/intro) hous
 
 <!-- mcp-name: io.github.KittyCAD/zoo-mcp -->
 
-## Prerequisites
+## Connect to the hosted server in Claude
+
+In Claude, open **Settings → Connectors**, add a custom connector named **Zoo**,
+and enter `https://api.zoo.dev/mcp` as its URL. Choose **Connect**, sign in to
+Zoo, and approve access. On a Team or Enterprise workspace, an owner adds the
+custom connector before members connect their own Zoo accounts.
+
+Try “Use Zoo to model a solid 20 mm cube, show an isometric view, and measure
+its volume in mm³.” The expected volume is 8,000 mm³. To work with an existing
+project or dataset, sign in with a Zoo account that has access to it.
+
+## Prerequisites for running locally
 
 A Zoo account. Run `uvx zoo-mcp auth login` once before starting the server.
 The command opens your browser and prints a verification URL and code.
