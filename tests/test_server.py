@@ -2566,8 +2566,6 @@ async def test_search_org_dataset_semantic_error(
 )
 async def test_list_and_search_org_dataset_live(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("ZOO_HOST", "https://api.dev.zoo.dev")
-    dataset_id = os.environ.get("ZOO_DATASET_ID")
-    assert dataset_id, "Set ZOO_DATASET_ID to the dev search fixture dataset UUID"
     dev_client = AsyncKittyCAD(token=os.environ["ZOO_DATASET_TOKEN"])
     monkeypatch.setattr(zoo_mcp.zoo_tools, "AsyncKittyCAD", lambda **kwargs: dev_client)
 
@@ -2575,14 +2573,18 @@ async def test_list_and_search_org_dataset_live(monkeypatch: pytest.MonkeyPatch)
         list_response = await mcp.call_tool("list_org_datasets", arguments={})
         datasets = _meta_result(list_response)
         assert isinstance(datasets, list)
-        assert any(dataset["id"] == dataset_id for dataset in datasets), (
-            "The configured dev fixture dataset must be visible and enabled for lookup"
+        fixture_name = "Zoo MCP Search Fixtures"
+        fixture_ids = [
+            dataset["id"] for dataset in datasets if dataset["name"] == fixture_name
+        ]
+        assert len(fixture_ids) == 1, (
+            f"Expected one lookup-enabled dataset named {fixture_name!r}, found {len(fixture_ids)}"
         )
 
         search_response = await mcp.call_tool(
             "search_org_dataset_semantic",
             arguments={
-                "dataset_id": dataset_id,
+                "dataset_id": fixture_ids[0],
                 "query": "cube",
             },
         )
