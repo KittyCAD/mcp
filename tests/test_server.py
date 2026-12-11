@@ -2566,6 +2566,9 @@ async def test_search_org_dataset_semantic_error(
 )
 async def test_list_and_search_org_dataset_live(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("ZOO_HOST", "https://api.dev.zoo.dev")
+    dataset_id = os.environ.get("ZOO_DATASET_ID")
+    assert dataset_id, "Set ZOO_DATASET_ID to the dev search fixture dataset UUID"
+    query = "PVC DWV Straight Reducer"
     dev_client = AsyncKittyCAD(token=os.environ["ZOO_DATASET_TOKEN"])
     monkeypatch.setattr(zoo_mcp.zoo_tools, "AsyncKittyCAD", lambda **kwargs: dev_client)
 
@@ -2573,18 +2576,21 @@ async def test_list_and_search_org_dataset_live(monkeypatch: pytest.MonkeyPatch)
         list_response = await mcp.call_tool("list_org_datasets", arguments={})
         datasets = _meta_result(list_response)
         assert isinstance(datasets, list)
-        assert len(datasets) >= 1, "expected at least one dataset in the dev org"
-        dataset_id = datasets[0]["id"]
+        assert any(dataset["id"] == dataset_id for dataset in datasets), (
+            "The configured dev fixture dataset must be visible and enabled for lookup"
+        )
 
         search_response = await mcp.call_tool(
             "search_org_dataset_semantic",
             arguments={
                 "dataset_id": dataset_id,
-                "query": "PVC DWV Straight Reducer",
+                "query": query,
             },
         )
         matches = _meta_result(search_response)
         assert isinstance(matches, list)
-        assert len(matches) >= 1, "expected at least one semantic-search match"
+        assert any(match["source_file_path"] == f"{query}.dxf" for match in matches), (
+            "Semantic search did not return the expected reducer fixture"
+        )
     finally:
         await dev_client.aclose()
