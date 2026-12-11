@@ -4,20 +4,7 @@ An [MCP server](https://modelcontextprotocol.io/docs/getting-started/intro) hous
 
 <!-- mcp-name: io.github.KittyCAD/zoo-mcp -->
 
-## Connect to the hosted server in Claude
-
-Open Claude’s [Connectors directory](https://claude.ai/customize/connectors)
-and choose **Add → Add custom connector**. Enter `https://api.zoo.dev/mcp`,
-name the connector **Zoo**, and keep the detected OAuth settings. Choose
-**Connect**, sign in to Zoo, and approve access. On a Team or Enterprise
-workspace, an owner can add the connector for members to connect their own Zoo
-accounts. [Claude’s setup instructions](https://claude.com/docs/connectors/custom/add-unlisted)
-
-Try “Use Zoo to model a solid 20 mm cube, show an isometric view, and measure
-its volume in mm³.” The expected volume is 8,000 mm³. To work with an existing
-project or dataset, sign in with a Zoo account that has access to it.
-
-## Prerequisites for running locally
+## Prerequisites
 
 A Zoo account. Run `uvx zoo-mcp auth login` once before starting the server.
 The command opens your browser and prints a verification URL and code.
@@ -282,8 +269,3 @@ The server includes tests located in [`tests`](`tests`). To run the tests, use t
 ```bash
 uv run pytest -n auto
 ```
-
-To run the live dataset search test locally, set `ZOO_DATASET_TOKEN` to a Zoo
-development credential and `ZOO_DATASET_ID` to the UUID of a lookup-enabled
-dataset containing `00_cube.SLDPRT` at its root. The test searches for `cube`
-on `api.dev.zoo.dev` and checks that semantic search returns that file.
