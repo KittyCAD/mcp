@@ -2573,18 +2573,26 @@ async def test_list_and_search_org_dataset_live(monkeypatch: pytest.MonkeyPatch)
         list_response = await mcp.call_tool("list_org_datasets", arguments={})
         datasets = _meta_result(list_response)
         assert isinstance(datasets, list)
-        assert len(datasets) >= 1, "expected at least one dataset in the dev org"
-        dataset_id = datasets[0]["id"]
+        fixture_name = "Zoo MCP Search Fixtures"
+        fixture_ids = [
+            dataset["id"] for dataset in datasets if dataset["name"] == fixture_name
+        ]
+        assert len(fixture_ids) == 1, (
+            f"Expected one lookup-enabled dataset named {fixture_name!r}, found {len(fixture_ids)}"
+        )
 
         search_response = await mcp.call_tool(
             "search_org_dataset_semantic",
             arguments={
-                "dataset_id": dataset_id,
-                "query": "PVC DWV Straight Reducer",
+                "dataset_id": fixture_ids[0],
+                "query": "cube",
             },
         )
         matches = _meta_result(search_response)
         assert isinstance(matches, list)
-        assert len(matches) >= 1, "expected at least one semantic-search match"
+        expected_path = "00_cube.SLDPRT"
+        assert any(match["source_file_path"] == expected_path for match in matches), (
+            f"Semantic search did not return {expected_path}"
+        )
     finally:
         await dev_client.aclose()
