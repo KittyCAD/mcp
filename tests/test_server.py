@@ -2568,7 +2568,6 @@ async def test_list_and_search_org_dataset_live(monkeypatch: pytest.MonkeyPatch)
     monkeypatch.setenv("ZOO_HOST", "https://api.dev.zoo.dev")
     dataset_id = os.environ.get("ZOO_DATASET_ID")
     assert dataset_id, "Set ZOO_DATASET_ID to the dev search fixture dataset UUID"
-    query = "PVC DWV Straight Reducer"
     dev_client = AsyncKittyCAD(token=os.environ["ZOO_DATASET_TOKEN"])
     monkeypatch.setattr(zoo_mcp.zoo_tools, "AsyncKittyCAD", lambda **kwargs: dev_client)
 
@@ -2584,13 +2583,14 @@ async def test_list_and_search_org_dataset_live(monkeypatch: pytest.MonkeyPatch)
             "search_org_dataset_semantic",
             arguments={
                 "dataset_id": dataset_id,
-                "query": query,
+                "query": "cube",
             },
         )
         matches = _meta_result(search_response)
         assert isinstance(matches, list)
-        assert any(match["source_file_path"] == f"{query}.dxf" for match in matches), (
-            "Semantic search did not return the expected reducer fixture"
+        expected_path = "00_cube.SLDPRT"
+        assert any(match["source_file_path"] == expected_path for match in matches), (
+            f"Semantic search did not return {expected_path}"
         )
     finally:
         await dev_client.aclose()

@@ -285,5 +285,5 @@ uv run pytest -n auto
 
 To run the live dataset search test locally, set `ZOO_DATASET_TOKEN` to a Zoo
 development credential and `ZOO_DATASET_ID` to the UUID of a lookup-enabled
-dataset containing `PVC DWV Straight Reducer.dxf` at its root. The test calls
-`api.dev.zoo.dev` and checks that semantic search returns that file.
+dataset containing `00_cube.SLDPRT` at its root. The test searches for `cube`
+on `api.dev.zoo.dev` and checks that semantic search returns that file.
