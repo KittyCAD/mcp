@@ -12,8 +12,10 @@ import io
 import re
 import stat
 import zipfile
+import zlib
 from dataclasses import dataclass, field
 from typing import ClassVar
+from uuid import UUID
 
 import httpx
 from kittycad import AsyncKittyCAD
@@ -22,7 +24,8 @@ from kittycad.client import DEFAULT_BASE_URL
 # pydantic requires typing_extensions.TypedDict on Python < 3.12.
 from typing_extensions import TypedDict
 
-from zoo_mcp import ctx, logger
+from zoo_mcp import ZooMCPException, ctx, logger
+from zoo_mcp.utils.async_utils import run_blocking
 from zoo_mcp.utils.data_retrieval_utils import extract_excerpt, is_safe_path_component
 
 _PUBLIC_PROJECTS_URL = f"{DEFAULT_BASE_URL}/projects/public"
@@ -108,6 +111,56 @@ def _parse_project_archive(content: bytes) -> dict[str, str]:
                 )
             files[filename] = archive.read(member).decode("utf-8")
     return files
+
+
+def _copy_sample_files(content: bytearray, limit: int) -> dict[str, bytes]:
+    """Keep binary dependencies alongside KCL. Project creation validates all paths."""
+    files: dict[str, bytes] = {}
+    with zipfile.ZipFile(io.BytesIO(content)) as archive:
+        for member in archive.infolist():
+            path = member.orig_filename
+            if member.is_dir() or path == "thumbnail.png":
+                continue
+            if path in files or stat.S_ISLNK(member.external_attr >> 16):
+                raise ZooMCPException("Invalid or duplicate sample file")
+            limit -= member.file_size
+            if limit < 0:
+                raise ZooMCPException("Sample exceeds the project size limit")
+            files[path] = archive.read(member)
+    return files
+
+
+async def copy_sample_files(sample_id: UUID, limit: int) -> dict[str, bytes]:
+    """Fetch an Aquarium archive anonymously, independent of the user's API origin."""
+    data = bytearray()
+    try:
+        async with (
+            httpx.AsyncClient(timeout=30.0, verify=ctx) as client,
+            client.stream(
+                "GET",
+                f"{_PUBLIC_PROJECTS_URL}/{sample_id}/download",
+                params={"format": "zip"},
+                follow_redirects=False,
+            ) as response,
+        ):
+            response.raise_for_status()
+            async for chunk in response.aiter_bytes():
+                if len(data) + len(chunk) > limit:
+                    raise ZooMCPException(
+                        "Sample archive exceeds the project size limit"
+                    )
+                data.extend(chunk)
+        return await run_blocking(_copy_sample_files, data, limit)
+    except (
+        httpx.HTTPError,
+        zipfile.BadZipFile,
+        zlib.error,
+        RuntimeError,
+        NotImplementedError,
+    ) as exc:
+        raise ZooMCPException(
+            "Cannot copy this public Aquarium sample. Check the sample ID and archive."
+        ) from exc
 
 
 async def _fetch_sample_files(

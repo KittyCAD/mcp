@@ -120,6 +120,62 @@ The optional `ZOO_MCP_MAX_INLINE_IMAGE_BYTES` environment variable limits the
 raw file size for inline execution images. Larger images return artifact
 metadata and can be downloaded. The default has no size limit.
 
+### Cloud projects in hosted tools
+
+Hosted integrations use `zoo_mcp.server.hosted_mcp` for both `list_tools()`
+and `call_tool()` with the same per-caller configuration shown above. Run each
+owner's calls in an isolated worker with a private temporary directory.
+The standard `mcp` entry point, including stdio and local HTTP, still accepts
+paths on the server's filesystem.
+
+For a quick preview or measurement, call `evaluate_kcl` with self-contained
+`kcl_code` and `snapshot_request` or `physical_properties_request`. This
+requires no project and saves no files.
+
+When the user wants to save or export a design, use an existing
+`cloud:<uuid>` from `list_cloud_projects`, or call `create_cloud_project`
+with a title and one of the following inputs.
+
+- `files` maps relative filenames to UTF-8 source text, including `main.kcl`.
+- `sample_name` takes the `name` from `search_kcl_samples` and copies the
+  Aquarium project with its dependencies. The original stays unchanged.
+
+Projects are private and personal by default. Pass a `library_id` to place
+one in a specific library. Use the returned project ID and revision in a
+subsequent `evaluate_kcl` call, for example
+
+```json
+{
+  "project_id": "cloud:<uuid>",
+  "expected_revision": "<revision>",
+  "kcl_path": "main.kcl",
+  "snapshot_request": {},
+  "exports": [
+    {"format": "step", "destination_dir": "exports/step"},
+    {"format": "glb", "destination_dir": "exports/glb"}
+  ]
+}
+```
+
+All hosted file paths are relative to the selected project. The worker checks
+out one revision, runs the tool, and removes the checkout after the call.
+Only requested changes are synced. Formatting and lint fixes update the
+selected KCL files in place. Exports and other new files require unused
+filenames. For a session's JSON graph, pass `artifact_graph_path` to
+`execute_kcl` with `session_id`. Project calls report the project ID,
+revision, and changed paths in `cloud_project`. Check each export status.
+Successful bundles are saved together even if another format failed.
+
+The Projects API takes a complete replacement with a revision guard.
+Unchanged files are carried forward. A conflict stops the save. Read the
+current files and reconcile edits before retrying. After an interrupted
+upload, inspect the project first to see whether the save completed.
+
+For local work, run `zoo project download <uuid> ./design` using the UUID
+without the `cloud:` prefix. Run `zoo project upload ./design` to send
+edits back to the project recorded in `project.toml`. Use `--new` to make a
+separate copy. Sync happens only on explicit calls.
+
 ### Prebuilt binaries
 
 Each [GitHub release](https://github.com/KittyCAD/mcp/releases) also attaches standalone executables (built with PyInstaller) for Linux (`x86_64`, `arm64`), macOS (`arm64`, `x86_64`), and Windows (`x86_64`) — no Python toolchain required. Download the binary for your platform, set `ZOO_API_TOKEN`, and run it directly, e.g.:
@@ -242,7 +298,7 @@ retain their bounded retries using the same copy without repeating mock executio
 Diagnostics refer to the original source paths. Inline `kcl_code` accepts
 self-contained code and standard-library imports; filesystem imports require
 `kcl_path` so their dependencies can be captured within an explicit directory.
-When calling `execute_kcl` with `session_id`, check `ok`, then read
+On local servers, when calling `execute_kcl` with `session_id`, check `ok`, then read
 `path_artifact_graph` on session success. The standalone `mock_execute_kcl` tool
 continues to return its existing boolean/message pair.
 

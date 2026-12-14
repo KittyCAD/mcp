@@ -55,6 +55,7 @@ from kittycad.models import (
     ApiCallStatus,
     Axis,
     AxisDirectionPair,
+    CreateProjectRequest,
     Direction,
     FaceGetCenter,
     FaceGetGradient,
@@ -69,6 +70,7 @@ from kittycad.models import (
     ImageFormat,
     ImportFile,
     InputFormat3d,
+    KclProjectPublicationStatus,
     ModelingCmd,
     ModelingCmdId,
     Point2d,
@@ -153,6 +155,7 @@ from kittycad.models.ok_web_socket_response_data import OptionModeling
 from kittycad.models.success_web_socket_response import SuccessWebSocketResponse
 from kittycad.models.uuid import Uuid
 from kittycad.models.web_socket_request import OptionModelingCmdReq
+from typing_extensions import TypedDict
 from websockets.asyncio.client import ClientConnection, connect
 from websockets.exceptions import WebSocketException
 
@@ -172,8 +175,9 @@ from zoo_mcp.api_call_events import (
 from zoo_mcp.api_call_events import (
     capture_api_call_events as capture_api_call_events,  # noqa: PLC0414 -- public re-export
 )
-from zoo_mcp.client_config import get_client_config
+from zoo_mcp.client_config import get_client_config, hosted_call
 from zoo_mcp.sketch_execution import current_sketch_execution
+from zoo_mcp.utils.async_utils import run_blocking
 from zoo_mcp.utils.image_utils import create_image_collage, resize_image
 from zoo_mcp.utils.kcl_project import (
     CapturedKclProject,
@@ -2808,7 +2812,12 @@ def zoo_lint_and_fix_kcl(
             assert kcl_path is not None
             kcl_path_resolved = Path(kcl_path)
             unfixed_lints = []
-            for kcl_file in kcl_path_resolved.rglob("*.kcl"):
+            targets = (
+                [kcl_path_resolved]
+                if kcl_path_resolved.is_file()
+                else kcl_path_resolved.rglob("*.kcl")
+            )
+            for kcl_file in targets:
                 linted_kcl = cast(
                     "FixedLintsProtocol",
                     kcl.lint_and_fix_families(
@@ -4206,7 +4215,7 @@ def _project_path(path: str) -> str:
     path = path.strip().replace("\\", "/")
     if path in ("", ".", "/"):
         return ""
-    if path.startswith("/") or ".." in path.split("/"):
+    if path.startswith("/") or PureWindowsPath(path).drive or ".." in path.split("/"):
         raise ZooMCPException("Expected a project-relative POSIX path without '..'")
     result = str(PurePosixPath(path))
     return "" if result == "." else result
@@ -4265,10 +4274,30 @@ def _check_project_size(total: int, limit: int) -> None:
         )
 
 
+class CreatedProject(TypedDict):
+    project_id: str
+    revision: str
+    title: str
+    files: list[str]
+
+
 @dataclass
-class _ProjectSnapshot:
+class ProjectSnapshot:
     metadata: dict
     files: dict[str, bytes]
+
+    @property
+    def revision(self) -> str:
+        return self.metadata["revision"]
+
+    def materialize(self, root: Path) -> None:
+        """Stage verified project data in a new, private directory."""
+        root.mkdir(mode=0o700)
+        for name, data in self.files.items():
+            target = root / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with target.open("xb") as output:
+                output.write(data)
 
 
 _ProjectCacheKey: TypeAlias = tuple[str, bytes, str, int]
@@ -4346,6 +4375,44 @@ class ProjectFileSystem:
         except ValueError as exc:
             raise ZooMCPException(str(exc)) from exc
         self.url = self.config.base_url.rstrip("/") + "/user/projects/" + self.id
+
+    @staticmethod
+    @api_operation
+    async def create(
+        title: str, files: dict[str, bytes], library_id: UUID | None = None
+    ) -> CreatedProject:
+        """Create an unpublished project. The API stamps its cloud identity."""
+        if not title.strip() or "main.kcl" not in files:
+            raise ZooMCPException("Provide a project title and a root main.kcl")
+        _validate_project_paths(files)
+        _check_project_size(sum(map(len, files.values())), MAX_PROJECT_BYTES)
+        body = CreateProjectRequest(
+            title=title.strip(),
+            publication_status=KclProjectPublicationStatus.PRIVATE,
+            entrypoint_path="main.kcl",
+            library_id=Uuid(str(library_id)) if library_id else None,
+        )
+        try:
+            async with asyncio.timeout(_PROJECT_TIMEOUT), _new_zoo_client() as client:
+                project = await client.projects.create_project(
+                    body=body, file_attachments=dict(files)
+                )
+        except KittyCADClientError as exc:
+            raise ZooMCPException(f"Project creation failed: {exc}") from exc
+        except (TimeoutError, httpx.RequestError, KittyCADAPIError, ValueError) as exc:
+            raise ZooMCPException(
+                "Could not confirm project creation. Check list_cloud_projects before retrying."
+            ) from exc
+        if project is None:
+            raise ZooMCPException(
+                "Empty project creation response. Check list_cloud_projects before retrying."
+            )
+        return {
+            "project_id": f"cloud:{project.id}",
+            "revision": project.revision,
+            "title": project.title,
+            "files": [entry.relative_path for entry in project.files],
+        }
 
     def _client(self) -> AsyncKittyCAD:
         client = AsyncKittyCAD(
@@ -4502,7 +4569,9 @@ class ProjectFileSystem:
             cache.put(key, data)
         return data
 
-    async def _snapshot(self, client: AsyncKittyCAD) -> _ProjectSnapshot:
+    async def _snapshot(
+        self, client: AsyncKittyCAD, *, writable: bool = True
+    ) -> ProjectSnapshot:
         """Fetch current metadata and reuse verified bytes for unchanged files."""
         metadata = await self._metadata(client)
         if (
@@ -4512,9 +4581,9 @@ class ProjectFileSystem:
             raise ZooMCPException(
                 "Project changed since it was read; inspect the latest contents and reconcile your edit before saving again."
             )
-        if not metadata["access"]["can_edit"]:
+        if writable and not metadata["access"]["can_edit"]:
             raise ZooMCPException("The caller cannot edit this project")
-        if metadata["entrypoint_path"] != "main.kcl":
+        if writable and metadata["entrypoint_path"] != "main.kcl":
             raise ZooMCPException(
                 "Filesystem mutations require main.kcl as the entrypoint"
             )
@@ -4523,7 +4592,42 @@ class ProjectFileSystem:
             files[entry["relative_path"]] = await self._download_file(
                 client, metadata["revision"], entry
             )
-        return _ProjectSnapshot(metadata, files)
+        return ProjectSnapshot(metadata, files)
+
+    @api_operation
+    async def checkout(self, root: Path, *, writable: bool = False) -> ProjectSnapshot:
+        """Resolve every file against one revision before running a tool."""
+        async with self._operation() as client:
+            snapshot = await self._snapshot(client, writable=writable)
+        await run_blocking(snapshot.materialize, root)
+        return snapshot
+
+    @api_operation
+    async def save_changes(
+        self, snapshot: ProjectSnapshot, changes: dict[str, bytes]
+    ) -> str:
+        """Commit the explicit outputs together, never replaying work onto a newer revision."""
+        if (
+            str(snapshot.metadata["id"]) != self.id
+            or not snapshot.metadata["access"]["can_edit"]
+        ):
+            raise ZooMCPException("Expected an editable checkout of this project")
+        if not changes:
+            return snapshot.revision
+        updated = snapshot.files | changes
+        _validate_project_paths(updated)
+        _check_project_size(sum(map(len, updated.values())), self.limit)
+        async with self._operation() as client:
+            try:
+                project = await self._put(client, snapshot, updated, set(changes))
+            except KittyCADClientError as exc:
+                if exc.status_code == 409:
+                    raise ZooMCPException(
+                        "Project changed since checkout. Review the latest revision before saving again."
+                    ) from exc
+                raise
+        self._cache_uploaded_files(project, updated)
+        return project["revision"]
 
     @api_operation
     async def access(self, path: str = ".") -> dict:
@@ -4622,7 +4726,7 @@ class ProjectFileSystem:
     async def _put(
         self,
         client: AsyncKittyCAD,
-        before: _ProjectSnapshot,
+        before: ProjectSnapshot,
         files: dict[str, bytes],
         written_paths: set[str],
     ) -> dict:
@@ -4708,7 +4812,7 @@ class ProjectFileSystem:
                 except KittyCADClientError as exc:
                     # Only a 409 explicitly rejects the write and permits a fresh attempt.
                     if exc.status_code == 409:
-                        if self.expected_revision is not None:
+                        if self.expected_revision is not None or hosted_call.get():
                             raise ZooMCPException(
                                 "Project changed while saving; inspect the latest contents and reconcile your edit before saving again."
                             ) from exc

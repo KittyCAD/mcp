@@ -119,6 +119,7 @@ from zoo_mcp.execution_tools import (
     list_job_executions,
     read_job_execution_logs,
 )
+from zoo_mcp.hosted_projects import HostedProjectTools, file_tool_error
 from zoo_mcp.kcl_docs import (
     KCLDocs,
     get_doc_content,
@@ -128,6 +129,7 @@ from zoo_mcp.kcl_docs import (
 from zoo_mcp.kcl_samples import (
     KCLSamples,
     SampleData,
+    copy_sample_files,
     get_sample_content,
     list_available_samples,
     search_samples,
@@ -140,6 +142,7 @@ from zoo_mcp.utils.image_utils import (
 from zoo_mcp.zoo_tools import (
     MAX_PROJECT_BYTES,
     CameraView,
+    CreatedProject,
     FaceInfo,
     KclExportRequest,
     KclPhysicalPropertiesRequest,
@@ -250,6 +253,9 @@ mcp = MCPServer(
     log_level="INFO",
     lifespan=_lifespan,
 )
+
+
+hosted_mcp = HostedProjectTools(mcp)
 
 
 # An annotation covers all modes, including optional file outputs and session edits.
@@ -407,7 +413,9 @@ async def calculate_center_of_mass(input_file: str, unit_length: str) -> dict | 
         )
         return com
     except Exception as e:
-        return f"There was an error calculating the center of mass of the file: {e}"
+        return file_tool_error(
+            f"There was an error calculating the center of mass of the file: {e}"
+        )
 
 
 @mcp.tool(title="Calculate mass", annotations=_WRITE)
@@ -439,7 +447,9 @@ async def calculate_mass(
         )
         return mass
     except Exception as e:
-        return f"There was an error calculating the mass of the file: {e}"
+        return file_tool_error(
+            f"There was an error calculating the mass of the file: {e}"
+        )
 
 
 @mcp.tool(title="Calculate surface area", annotations=_WRITE)
@@ -464,7 +474,9 @@ async def calculate_surface_area(input_file: str, unit_area: str) -> float | str
         )
         return surface_area
     except Exception as e:
-        return f"There was an error calculating the surface area of the file: {e}"
+        return file_tool_error(
+            f"There was an error calculating the surface area of the file: {e}"
+        )
 
 
 @mcp.tool(title="Calculate volume", annotations=_WRITE)
@@ -487,7 +499,9 @@ async def calculate_volume(input_file: str, unit_volume: str) -> float | str:
         volume = await zoo_calculate_volume(file_path=input_file, unit_vol=unit_volume)
         return volume
     except Exception as e:
-        return f"There was an error calculating the volume of the file: {e}"
+        return file_tool_error(
+            f"There was an error calculating the volume of the file: {e}"
+        )
 
 
 @mcp.tool(title="Calculate CAD physical properties", annotations=_WRITE)
@@ -533,7 +547,9 @@ async def calculate_cad_physical_properties(
             unit_vol=unit_volume,
         )
     except Exception as e:
-        return f"There was an error calculating physical properties of the file: {e}"
+        return file_tool_error(
+            f"There was an error calculating physical properties of the file: {e}"
+        )
 
 
 @mcp.tool(title="Measure the CAD bounding box", annotations=_WRITE)
@@ -557,7 +573,9 @@ async def calculate_bounding_box_cad(
     try:
         return await zoo_calculate_bounding_box_cad(file_path=input_file)
     except Exception as e:
-        return f"There was an error calculating the bounding box of the file: {e}"
+        return file_tool_error(
+            f"There was an error calculating the bounding box of the file: {e}"
+        )
 
 
 @mcp.tool(title="Convert a CAD file", annotations=_DESTRUCTIVE_WRITE)
@@ -585,7 +603,7 @@ async def convert_cad_file(
         )
         return str(step_path)
     except Exception as e:
-        return f"There was an error converting the CAD file: {e}"
+        return file_tool_error(f"There was an error converting the CAD file: {e}")
 
 
 class ExecuteKclOutput(TypedDict):
@@ -1011,7 +1029,7 @@ async def format_kcl(
         else:
             return f"Successfully formatted KCL code at: {kcl_path}"
     except Exception as e:
-        return f"There was an error formatting the KCL: {e}"
+        return file_tool_error(f"There was an error formatting the KCL: {e}")
 
 
 @mcp.tool(title="Check sketch constraints", annotations=_WRITE)
@@ -1044,7 +1062,7 @@ async def get_sketch_constraint_status(
             kcl_code=kcl_code, kcl_path=kcl_path
         )
     except Exception as e:
-        return f"Failed to get sketch constraint status: {e}"
+        return file_tool_error(f"Failed to get sketch constraint status: {e}")
 
 
 @mcp.tool(title="Render a sketch", annotations=_DESTRUCTIVE_WRITE)
@@ -1092,7 +1110,7 @@ async def visualize_sketch(
             return save_image_bytes_to_disk(image, output_path, image_format="png")
         return encode_image(image, image_format="png")
     except Exception as e:
-        return f"There was an error visualizing the sketch: {e}"
+        return file_tool_error(f"There was an error visualizing the sketch: {e}")
 
 
 @mcp.tool(title="Inspect a face", annotations=_READ_ONLY)
@@ -1747,7 +1765,9 @@ async def lint_and_fix_kcl(
         else:
             return f"Successfully linted and fixed KCL code at: {kcl_path}", lints
     except Exception as e:
-        return f"There was an error linting and fixing the KCL: {e}", []
+        return file_tool_error(
+            f"There was an error linting and fixing the KCL: {e}"
+        ), []
 
 
 @mcp.tool(title="Check KCL with mock execution", annotations=_READ_ONLY)
@@ -2091,6 +2111,37 @@ async def search_cloud_projects(
         raise ToolError(str(exc)) from exc
 
 
+@mcp.tool(
+    title="Create a cloud project",
+    annotations=ToolAnnotations(
+        read_only_hint=False, destructive_hint=False, open_world_hint=True
+    ),
+)
+async def create_cloud_project(
+    title: str,
+    files: dict[str, str] | None = None,
+    sample_name: UUID | None = None,
+    library_id: UUID | None = None,
+) -> CreatedProject:
+    """Save a new editable Zoo project only when the user requests a saved design or export.
+
+    Supply either UTF-8 files keyed by project-relative path (including main.kcl)
+    or pass the name from search_kcl_samples as sample_name to copy a public
+    Aquarium design with its dependencies. Omit library_id for a personal
+    project. Returns project_id, revision and file names. Use the existing project
+    tools for subsequent edits. For a quick preview or measurement use evaluate_kcl
+    with kcl_code directly.
+    """
+    if (files is None) == (sample_name is None):
+        raise ToolError("Provide exactly one of files or sample_name")
+    if sample_name is not None:
+        contents = await copy_sample_files(sample_name, MAX_PROJECT_BYTES)
+    else:
+        assert files is not None
+        contents = {path: source.encode("utf-8") for path, source in files.items()}
+    return await ProjectFileSystem.create(title, contents, library_id)
+
+
 @mcp.tool(title="Write a cloud project file", annotations=_DESTRUCTIVE_WRITE)
 async def project_write_file(
     project_id: str,
@@ -2105,7 +2156,8 @@ async def project_write_file(
     Without encoding, bytes are written unchanged and strings use UTF-8.
     Explicit encoding applies to strings: utf-8 for text or base64 for binary
     data over JSON MCP transports. Replaces the file if present, including
-    main.kcl. Without expected_revision, conflicts refresh and reapply this write.
+    main.kcl. Local calls without expected_revision retry conflicts. Hosted
+    calls stop if a concurrent change rejects the write.
     max_project_bytes bounds total uncompressed project bytes (default 256 MiB).
     Returns acknowledged project metadata plus the normalized path, contents,
     and encoding. Text uses UTF-8; raw bytes and base64 inputs return base64.
@@ -2160,8 +2212,9 @@ async def project_rm(
 ) -> dict:
     """Remove a cloud project file or directory recursively, without globbing.
 
-    Cannot remove the project root or main.kcl. Without expected_revision,
-    conflicts remove the latest contents beneath the path, including new files.
+    Cannot remove the project root or main.kcl. Local calls without
+    expected_revision retry conflicts, including removal of new files under
+    the path. Hosted calls stop on conflicts.
     Default total uncompressed project limit: 256 MiB.
     Pass expected_revision from a read to reject stale edits, including changes
     during upload. A rejected write is not reapplied to a newer revision.
@@ -2187,7 +2240,7 @@ async def project_cp(
 
     An existing destination directory receives the source basename. Existing
     files may be replaced, except main.kcl. Directory collisions are errors.
-    Without expected_revision, conflicts refresh and reapply.
+    Local calls without expected_revision retry conflicts. Hosted calls stop on conflicts.
     Default total project limit: 256 MiB.
     Pass expected_revision from a read to reject stale edits, including changes
     during upload. A rejected write is not reapplied to a newer revision.
@@ -2212,8 +2265,8 @@ async def project_mv(
     """Move a file or directory within a cloud project in one replacement upload.
 
     Uses project_cp destination rules. Cannot move or overwrite main.kcl or
-    move the root. Without expected_revision, conflicts refresh and reapply
-    against the latest contents.
+    move the root. Local calls without expected_revision retry conflicts.
+    Hosted calls stop on conflicts.
     Default total uncompressed project limit: 256 MiB.
     Pass expected_revision from a read to reject stale edits, including changes
     during upload. A rejected write is not reapplied to a newer revision.

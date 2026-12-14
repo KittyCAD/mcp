@@ -39,6 +39,8 @@ _saved_login: ZooClientConfig | None = None
 _login_message: str = (
     "No API token configured. Run zoo-mcp auth login or set ZOO_API_TOKEN."
 )
+# Hosted calls use project paths, strict tool errors, and never replay writes.
+hosted_call: ContextVar[bool] = ContextVar("hosted_call", default=False)
 _client_config: ContextVar[ZooClientConfig | None] = ContextVar(
     "zoo_client_config", default=None
 )
