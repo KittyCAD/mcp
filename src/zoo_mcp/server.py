@@ -247,6 +247,17 @@ async def _lifespan(_server: MCPServer) -> AsyncGenerator[None, None]:
 
 mcp = MCPServer(
     name="Zoo MCP Server",
+    instructions=(
+        "When the user chooses Zoo to create or edit a CAD model, build the "
+        "geometry in KCL and provide the editable source. If unsure whether "
+        "KCL supports a feature, check lookup_kcl_docs and try a small KCL "
+        "example. Use evaluate_kcl to run the model and collect requested "
+        "previews, measurements, and exports together. "
+        "Pass snapshot_request={} for an isometric preview. Use snapshot "
+        "to preview a model already in an open session. If Zoo cannot produce "
+        "a requested output, keep the working KCL and explain the specific "
+        "limitation before switching workflows."
+    ),
     log_level="INFO",
     lifespan=_lifespan,
 )
