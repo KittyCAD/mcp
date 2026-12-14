@@ -13,7 +13,7 @@ from zoo_mcp.utils.image_utils import encode_image
 from zoo_mcp.utils.kcl_project import iter_kcl_imports
 from zoo_mcp.zoo_tools import KclSnapshotRequest, zoo_evaluate_kcl
 
-RESOURCE_URI = "ui://zoo/kcl-preview/v2.html"
+RESOURCE_URI = "ui://zoo/kcl-preview/v3.html"
 MIME_TYPE = "text/html;profile=mcp-app"
 RESOURCE_META = {
     # Claude can allocate its own sandbox origin. ChatGPT uses this origin
@@ -116,9 +116,9 @@ async def preview_kcl(
     or pick local files, using the viewer's separate Zoo sign-in.
     """
     if kcl_code is None and project_files is None and entrypoint is None:
-        return _reply(
-            "Open Zoo Viewer to choose a KCL file, project folder, or ZIP: https://viewer.zoo.dev"
-        )
+        reply = _reply("Open Zoo Viewer to choose a KCL file, project folder, or ZIP.")
+        reply.structured_content = {"mode": "picker"}
+        return reply
     if (kcl_code is None) == (project_files is None) or (
         entrypoint is not None and project_files is None
     ):
@@ -161,12 +161,16 @@ async def preview_kcl(
                 result.message.replace(str(root / "project") + "/", ""), error=True
             )
 
-        reply = _reply("Open Zoo Viewer to inspect the model: https://viewer.zoo.dev")
+        entrypoint = entrypoint or "main.kcl"
+        reply = _reply(
+            f"Select Open interactive Zoo Viewer on this preview to open {entrypoint} with its project files."
+        )
+        reply.structured_content = {"mode": "project", "entrypoint": entrypoint}
         reply.meta = {
             "project": project_files
             if project_files is not None
             else {"main.kcl": kcl_code},
-            "entrypoint": entrypoint or "main.kcl",
+            "entrypoint": entrypoint,
         }
         if snapshot := result.inspection.rendered_snapshot:
             reply.content.append(encode_image(snapshot))

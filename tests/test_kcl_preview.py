@@ -34,7 +34,8 @@ async def test_preview_resource_and_empty_picker():
     assert item.meta["openai/widgetDomain"] == "https://viewer.zoo.dev"
     assert item.meta["ui"]["csp"]["frameDomains"] == ["https://viewer.zoo.dev"]
     assert isinstance(item.content, str) and "zoo-viewer/connect" in item.content
-    assert not (await call_preview({})).is_error
+    picker = await call_preview({})
+    assert not picker.is_error and picker.structured_content == {"mode": "picker"}
 
 
 @pytest.mark.asyncio
@@ -70,7 +71,10 @@ async def test_project_and_entrypoint_reach_viewer_with_a_snapshot(monkeypatch):
     assert not result.is_error
     assert result.content[1].type == "image"
     assert result.meta == {"project": project, "entrypoint": "widget/model.kcl"}
-    assert not result.structured_content
+    assert result.structured_content == {
+        "mode": "project",
+        "entrypoint": "widget/model.kcl",
+    }
     assert entry is not None and not Path(entry).exists()
 
 
