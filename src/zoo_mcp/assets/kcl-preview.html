@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Zoo Viewer</title>
+  <style>
+    :root { color-scheme: light dark; font: 14px system-ui, sans-serif; }
+    body { margin: 0; }
+    nav { display: flex; flex-wrap: wrap; align-items: center; gap: .7rem; padding: .6rem; }
+    button { font: inherit; padding: .45rem .8rem; cursor: pointer; }
+    iframe { width: 100%; height: clamp(340px, 70vh, 720px); border: 0; }
+    img { display: block; margin: auto; max-width: 100%; max-height: 360px; }
+    p { margin: .5rem .7rem; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <nav>
+    <button id="open" disabled>Open interactive Zoo Viewer</button>
+    <button id="resend" hidden>Resend project</button>
+    <button id="external" hidden>Open standalone viewer</button>
+  </nav>
+  <p id="status" role="status">Connecting to the chat…</p>
+  <img id="snapshot" alt="Isometric preview of the KCL model" hidden>
+  <div id="stage"></div>
+  <script type="module">
+    const viewer = 'https://viewer.zoo.dev';
+    const authorize = 'https://api.zoo.dev/oauth2/authorize';
+    const byId = id => document.getElementById(id);
+    const status = byId('status'), open = byId('open'), external = byId('external');
+    const snapshot = byId('snapshot'), stage = byId('stage');
+    const resend = byId('resend');
+    let hostOrigin = '*', initialized = false, canEmbed = true, canOpenLinks = false;
+    let input, project, frame, port, timer, legacyTimer;
+    let requestId = 1, pendingLink;
+    const send = message => parent.postMessage({jsonrpc: '2.0', ...message}, hostOrigin);
+
+    function closeFrame() {
+      clearTimeout(timer);
+      clearTimeout(legacyTimer);
+      port?.close();
+      port = null;
+      resend.hidden = true;
+      frame?.remove();
+      frame = null;
+      snapshot.hidden = !snapshot.hasAttribute('src');
+    }
+    function openLink(url) {
+      pendingLink = ++requestId;
+      send({id: pendingLink, method: 'ui/open-link', params: {url}});
+    }
+    external.onclick = () => openLink(viewer);
+
+    // The original Viewer accepts a window message and selects main.kcl.
+    // Only use it when that selection is unambiguous for the supplied files.
+    function sendToLegacyViewer() {
+      const modules = Object.keys(project.project).filter(path => path.endsWith('.kcl'));
+      const mains = modules.filter(path => path === 'main.kcl' || path.endsWith('/main.kcl'));
+      const selected = modules.includes('main.kcl') ? 'main.kcl'
+        : mains.length === 1 ? mains[0] : modules.sort()[0];
+      if (project.entrypoint !== selected) {
+        closeFrame();
+        open.disabled = false;
+        status.textContent = 'This Viewer build cannot open the selected entrypoint: ' + project.entrypoint;
+        return;
+      }
+      frame.contentWindow.postMessage({action: 'load', ...project}, viewer);
+      snapshot.hidden = true;
+      status.textContent = 'Sent ' + project.entrypoint + ' and its project files to Zoo Viewer.';
+      resend.hidden = false;
+    }
+    resend.onclick = sendToLegacyViewer;
+    open.onclick = () => {
+      closeFrame();
+      open.disabled = true;
+      status.textContent = 'Loading Zoo Viewer…';
+      const current = document.createElement('iframe');
+      frame = current;
+      current.title = 'Zoo Viewer';
+      current.referrerPolicy = 'no-referrer';
+      current.sandbox = 'allow-scripts allow-same-origin allow-forms';
+      current.onload = () => {
+        if (current !== frame) return;
+        clearTimeout(timer);
+        clearTimeout(legacyTimer);
+        port?.close();
+        const channel = new MessageChannel();
+        port = channel.port1;
+        port.onmessage = ({data}) => {
+          if (current !== frame || port !== channel.port1) return;
+          if (data?.type === 'connected' || data?.type === 'ready') {
+            clearTimeout(legacyTimer);
+            resend.hidden = true;
+            snapshot.hidden = true;
+          }
+          if (data?.type === 'connected') {
+            status.textContent = 'Sign in to Zoo Viewer to continue.';
+          } else if (data?.type === 'ready') {
+            status.textContent = project ? 'Sent ' + project.entrypoint + ' and its project files to Zoo Viewer.' : '';
+            if (project) port.postMessage({action: 'load', ...project});
+          } else if (data?.type === 'authorize' && typeof data.url === 'string') {
+            if (!canOpenLinks) {
+              closeFrame();
+              open.disabled = false;
+              status.textContent = 'This chat cannot open the Zoo sign-in page.';
+              return;
+            }
+            const url = new URL(data.url);
+            if (url.origin + url.pathname === authorize && !url.username && !url.password &&
+                url.searchParams.get('redirect_uri')?.replace(/\/$/, '') === viewer &&
+                url.searchParams.get('scope') === 'modeling') openLink(url.href);
+          }
+        };
+        current.contentWindow.postMessage({type: 'zoo-viewer/connect'}, viewer, [channel.port2]);
+        // Older releases install their load listener after first paint and runtime settings.
+        // They never acknowledge or deduplicate a load, so don't poll them with the project.
+        legacyTimer = setTimeout(() => {
+          if (current !== frame) return;
+          if (project) sendToLegacyViewer();
+          else status.textContent = 'Choose a file, project folder, or ZIP in Zoo Viewer.';
+        }, 2000);
+      };
+      timer = setTimeout(() => {
+        closeFrame();
+        open.disabled = false;
+        status.textContent = 'Zoo Viewer could not load. Retry to open this preview.';
+      }, 15000);
+      current.src = viewer + '/?embed=mcp';
+      stage.replaceChildren(current);
+    };
+    document.addEventListener('securitypolicyviolation', event => {
+      if (!frame || event.effectiveDirective !== 'frame-src') return;
+      closeFrame();
+      open.disabled = false;
+      status.textContent = event.blockedURI.startsWith(viewer)
+        ? 'Your chat blocked the embedded Zoo Viewer.'
+        : 'Zoo Viewer requires sign-in. This deployed version cannot complete sign-in in this chat.';
+    });
+    function clearPreview() {
+      closeFrame();
+      project = null;
+      snapshot.removeAttribute('src');
+      snapshot.hidden = true;
+      open.disabled = true;
+      external.hidden = true;
+    }
+    window.addEventListener('message', ({source, origin, data}) => {
+      if (source !== parent || data?.jsonrpc !== '2.0' ||
+          (hostOrigin !== '*' && origin !== hostOrigin)) return;
+      if (data.id === 1 && data.result?.protocolVersion) {
+        initialized = true;
+        hostOrigin = origin === 'null' ? '*' : origin;
+        const caps = data.result.hostCapabilities ?? {};
+        const allowed = caps.sandbox?.csp?.frameDomains;
+        canEmbed = !Array.isArray(allowed) || allowed.includes(viewer) || allowed.includes('https://*.zoo.dev');
+        canOpenLinks = !!caps.openLinks;
+        send({method: 'ui/notifications/initialized'});
+      } else if (data.method === 'ui/notifications/tool-result') {
+        clearPreview();
+        const result = data.params;
+        const text = result.content?.find(item => item.type === 'text')?.text;
+        const image = result.content?.find(item => item.type === 'image' && ['image/jpeg','image/png'].includes(item.mimeType));
+        if (image) {
+          snapshot.src = 'data:' + image.mimeType + ';base64,' + image.data;
+          snapshot.hidden = false;
+        }
+        const args = input;
+        input = undefined;
+        const picker = result.structuredContent?.mode === 'picker';
+        const files = result._meta?.project ?? args?.project_files ??
+          (typeof args?.kcl_code === 'string' ? {'main.kcl': args.kcl_code} : null);
+        const entrypoint = result.structuredContent?.entrypoint ?? result._meta?.entrypoint;
+        if (!picker && files && entrypoint && Object.hasOwn(files, entrypoint)) {
+          project = {project: files, entrypoint};
+        }
+        open.disabled = result.isError || !canEmbed || (!project && !picker);
+        external.hidden = !canOpenLinks || !picker || result.isError;
+        if (result.isError) status.textContent = text || 'The project could not be opened.';
+        else if (!canEmbed) status.textContent = 'This chat blocks the embedded viewer.';
+        else if (project) status.textContent = 'Open the interactive viewer to load ' + project.entrypoint + '.';
+        else if (picker) status.textContent = 'Choose a file, project folder, or ZIP in Zoo Viewer.';
+        else status.textContent = 'The chat did not pass the project files. Ask Zoo to preview the project again.';
+      } else if (data.method === 'ui/notifications/tool-input' || data.method === 'ui/notifications/tool-cancelled') {
+        clearPreview();
+        input = data.method.endsWith('tool-input') ? data.params?.arguments : undefined;
+        status.textContent = data.method.endsWith('cancelled') ? 'Preview cancelled.' : 'Preparing preview…';
+      } else if (data.method === 'ui/resource-teardown') {
+        clearPreview();
+        input = undefined;
+        send({id: data.id, result: {}});
+      } else if (pendingLink && data.id === pendingLink) {
+        pendingLink = null;
+        if (data.error || data.result?.isError) status.textContent = 'Your chat could not open the browser link.';
+      }
+    });
+    new ResizeObserver(() => {
+      if (initialized) send({method: 'ui/notifications/size-changed',
+        params: {height: Math.ceil(document.body.getBoundingClientRect().height)}});
+    }).observe(document.body);
+    send({id: 1, method: 'ui/initialize', params: {protocolVersion: '2026-01-26',
+      appInfo: {name: 'Zoo Viewer', version: '1.0.0'}, appCapabilities: {}}});
+  </script>
+</body>
+</html>

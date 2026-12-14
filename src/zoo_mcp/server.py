@@ -125,6 +125,7 @@ from zoo_mcp.kcl_docs import (
     list_available_docs,
     lookup_docs,
 )
+from zoo_mcp.kcl_preview import register_preview
 from zoo_mcp.kcl_samples import (
     KCLSamples,
     SampleData,
@@ -250,6 +251,9 @@ mcp = MCPServer(
     log_level="INFO",
     lifespan=_lifespan,
 )
+
+
+register_preview(mcp)
 
 
 # An annotation covers all modes, including optional file outputs and session edits.

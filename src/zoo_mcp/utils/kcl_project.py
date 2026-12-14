@@ -18,7 +18,7 @@ _TOKEN = re.compile(
 )
 
 
-def _imports(code: str) -> Iterator[tuple[int, int, str]]:
+def iter_kcl_imports(code: str) -> Iterator[tuple[int, int, str]]:
     tokens = [
         token
         for token in _TOKEN.finditer(code)
@@ -55,7 +55,7 @@ def _dependency(parent: Path, path: str) -> Path:
 
 def check_inline_imports(code: str) -> None:
     """Require an explicit project directory for filesystem dependencies."""
-    if next(_imports(code), None) is not None:
+    if next(iter_kcl_imports(code), None) is not None:
         raise ZooMCPException("Filesystem imports require kcl_path instead of kcl_code")
 
 
@@ -119,7 +119,7 @@ def load_kcl_project(path: Path | str) -> CapturedKclProject:
             if file.suffix == ".kcl":
                 code = data.decode("utf-8")
                 replacements = []
-                for start, end, imported in _imports(code):
+                for start, end, imported in iter_kcl_imports(code):
                     import_path = Path(imported.replace("\\", "/"))
                     dependency = _dependency(file.parent, imported)
                     physical_dependency = checked_path(dependency)
