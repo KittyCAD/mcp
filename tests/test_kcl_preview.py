@@ -1,4 +1,3 @@
-import base64
 from pathlib import Path
 from unittest.mock import AsyncMock
 
@@ -11,7 +10,6 @@ from zoo_mcp.utils.kcl_project import load_kcl_project
 from zoo_mcp.zoo_tools import (
     KclExecutionInspection,
     KclExecutionStage,
-    KclExportResult,
     ResultZooEvaluateKcl,
 )
 
@@ -33,37 +31,29 @@ async def test_preview_resource_and_empty_picker():
     (item,) = contents
     assert item.mime_type == "text/html;profile=mcp-app"
     assert item.meta is not None
-    assert item.meta["ui"]["domain"] == "https://zoo.dev"
-    assert isinstance(item.content, str) and "<canvas" in item.content
+    assert item.meta["openai/widgetDomain"] == "https://viewer.zoo.dev"
+    assert item.meta["ui"]["csp"]["frameDomains"] == ["https://viewer.zoo.dev"]
+    assert isinstance(item.content, str) and "zoo-viewer/connect" in item.content
     assert not (await call_preview({})).is_error
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("large_glb", [True, False])
-async def test_preview_captures_imports_and_removes_temporary_files(
-    monkeypatch, large_glb
-):
+async def test_project_and_entrypoint_reach_viewer_with_a_snapshot(monkeypatch):
     project = {
-        "widget/main.kcl": 'import width from "lib/main.kcl"',
+        "widget/model.kcl": 'import width from "lib/main.kcl"',
         "widget/lib/main.kcl": 'export import width from "dimensions.kcl"',
         "widget/lib/dimensions.kcl": "export width = 20mm",
     }
-    export_dir = None
+    entry = None
 
-    async def evaluate(*, kcl_code, kcl_path, snapshot_request, exports):
-        nonlocal export_dir
+    async def evaluate(*, kcl_code, kcl_path, snapshot_request):
+        nonlocal entry
+        entry = kcl_path
         assert kcl_code is None
-        captured = load_kcl_project(kcl_path)
-        assert captured.files == {
+        assert load_kcl_project(entry).files == {
             name.removeprefix("widget/"): value.encode()
             for name, value in project.items()
         }
-        export_dir = Path(exports[0].destination_dir)
-        export_dir.mkdir()
-        glb = export_dir / "output.glb"
-        glb.write_bytes(
-            b"glTF" if not large_glb else bytes(kcl_preview.MAX_GLB_BYTES + 1)
-        )
         stage = KclExecutionStage("succeeded", "")
         return ResultZooEvaluateKcl(
             True,
@@ -71,27 +61,17 @@ async def test_preview_captures_imports_and_removes_temporary_files(
             stage,
             stage,
             inspection=KclExecutionInspection(rendered_snapshot=b"jpeg"),
-            exports=[
-                KclExportResult(
-                    "glb", str(export_dir), status="succeeded", files=[str(glb)]
-                )
-            ],
         )
 
     monkeypatch.setattr(kcl_preview, "zoo_evaluate_kcl", evaluate)
     result = await call_preview(
-        {"project_files": project, "entrypoint": "widget/main.kcl"}
+        {"project_files": project, "entrypoint": "widget/model.kcl"}
     )
     assert not result.is_error
     assert result.content[1].type == "image"
+    assert result.meta == {"project": project, "entrypoint": "widget/model.kcl"}
     assert not result.structured_content
-    assert export_dir is not None and not export_dir.parent.exists()
-    assert isinstance(result.content[0], TextContent)
-    if large_glb:
-        assert result.meta is None and "limit" in result.content[0].text
-    else:
-        assert result.meta is not None
-        assert base64.b64decode(result.meta["glb"]) == b"glTF"
+    assert entry is not None and not Path(entry).exists()
 
 
 @pytest.mark.asyncio

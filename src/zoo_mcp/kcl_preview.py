@@ -1,6 +1,5 @@
 """A sandboxed MCP App for inspecting one KCL file or a project of KCL modules."""
 
-import base64
 import posixpath
 from importlib.resources import files
 from pathlib import Path, PureWindowsPath
@@ -12,19 +11,18 @@ from mcp.types import CallToolResult, TextContent, ToolAnnotations
 from zoo_mcp.utils.async_utils import run_blocking
 from zoo_mcp.utils.image_utils import encode_image
 from zoo_mcp.utils.kcl_project import iter_kcl_imports
-from zoo_mcp.zoo_tools import KclExportRequest, KclSnapshotRequest, zoo_evaluate_kcl
+from zoo_mcp.zoo_tools import KclSnapshotRequest, zoo_evaluate_kcl
 
-RESOURCE_URI = "ui://zoo/kcl-preview/v1.html"
+RESOURCE_URI = "ui://zoo/kcl-preview/v2.html"
 MIME_TYPE = "text/html;profile=mcp-app"
 RESOURCE_META = {
-    "ui": {
-        "domain": "https://zoo.dev",
-        "csp": {"connectDomains": [], "resourceDomains": []},
-    }
+    # Claude can allocate its own sandbox origin. ChatGPT uses this origin
+    # for its app listing and external links.
+    "openai/widgetDomain": "https://viewer.zoo.dev",
+    "ui": {"csp": {"frameDomains": ["https://viewer.zoo.dev"]}},
 }
 MAX_SOURCE_BYTES = 512 * 1024
 MAX_FILES = 128
-MAX_GLB_BYTES = 2 * 1024 * 1024
 
 
 def _valid_path(name: str) -> bool:
@@ -41,7 +39,7 @@ def _valid_path(name: str) -> bool:
     )
 
 
-def _write_project(root: Path, project: dict[str, str], entrypoint: str | None) -> Path:
+def _write_project(root: Path, project: dict[str, str], entrypoint: str | None) -> str:
     if not 1 <= len(project) <= MAX_FILES:
         raise ValueError(f"Provide between 1 and {MAX_FILES} project files.")
     if any(not _valid_path(name) for name in project):
@@ -96,7 +94,7 @@ def _write_project(root: Path, project: dict[str, str], entrypoint: str | None) 
             raise ValueError(
                 "Project paths must be unique on this filesystem."
             ) from error
-    return root / entrypoint
+    return entrypoint
 
 
 def _reply(message: str, *, error: bool = False) -> CallToolResult:
@@ -114,10 +112,13 @@ async def preview_kcl(
     project_files mapping relative paths to source text for a project with imports.
     Set entrypoint to the project's starting .kcl file (defaults to main.kcl).
     Omit all arguments to open a local file, project folder or ZIP picker.
-    Preview uses Zoo's engine and does not save changes to a cloud project.
+    The tool returns a snapshot. Open Zoo Viewer to inspect the live model
+    or pick local files, using the viewer's separate Zoo sign-in.
     """
     if kcl_code is None and project_files is None and entrypoint is None:
-        return _reply("Open a KCL file, project folder, or ZIP to preview it.")
+        return _reply(
+            "Open Zoo Viewer to choose a KCL file, project folder, or ZIP: https://viewer.zoo.dev"
+        )
     if (kcl_code is None) == (project_files is None) or (
         entrypoint is not None and project_files is None
     ):
@@ -143,9 +144,10 @@ async def preview_kcl(
         source = None
         if project_files is not None:
             try:
-                source = await run_blocking(
+                entrypoint = await run_blocking(
                     _write_project, root / "project", project_files, entrypoint
                 )
+                source = root / "project" / entrypoint
             except (ValueError, OSError) as error:
                 return _reply(str(error).replace(str(root) + "/", ""), error=True)
 
@@ -153,31 +155,20 @@ async def preview_kcl(
             kcl_code=kcl_code,
             kcl_path=source,
             snapshot_request=KclSnapshotRequest(views=("isometric",)),
-            exports=[KclExportRequest("glb", str(root / "export"))],
         )
         if not result.ok:
             return _reply(
                 result.message.replace(str(root / "project") + "/", ""), error=True
             )
 
-        export = result.exports[0]
-        snapshot = result.inspection.rendered_snapshot
-        glb = None
-        message = "Interactive KCL preview ready."
-        if export.status == "succeeded" and len(export.files) == 1:
-            path = Path(export.files[0])
-            if path.stat().st_size <= MAX_GLB_BYTES:
-                glb = base64.b64encode(await run_blocking(path.read_bytes)).decode(
-                    "ascii"
-                )
-            else:
-                message = "The model exceeds the 2 MiB interactive preview limit."
-        else:
-            message = "Zoo could not export this model as GLB."
-        reply = _reply(message, error=glb is None and snapshot is None)
-        if glb is not None:
-            reply.meta = {"glb": glb}
-        if snapshot:
+        reply = _reply("Open Zoo Viewer to inspect the model: https://viewer.zoo.dev")
+        reply.meta = {
+            "project": project_files
+            if project_files is not None
+            else {"main.kcl": kcl_code},
+            "entrypoint": entrypoint or "main.kcl",
+        }
+        if snapshot := result.inspection.rendered_snapshot:
             reply.content.append(encode_image(snapshot))
         return reply
 
