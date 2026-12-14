@@ -43,6 +43,8 @@ async def _check_existing_tools(client: Client) -> None:
     assert {tool.name for tool in tools.tools} == {
         tool.name for tool in await mcp.list_tools()
     }
+    for tool in tools.tools:
+        assert tool.title and tool.title.strip(), tool.name
     result = await client.call_tool("format_kcl", {"kcl_code": "x=1"})
     assert isinstance(result, CallToolResult)
     assert not result.is_error
