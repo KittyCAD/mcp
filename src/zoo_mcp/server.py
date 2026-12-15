@@ -140,6 +140,7 @@ from zoo_mcp.utils.image_utils import (
 from zoo_mcp.zoo_tools import (
     MAX_PROJECT_BYTES,
     CameraView,
+    CreatedCloudProject,
     FaceInfo,
     KclExportRequest,
     KclPhysicalPropertiesRequest,
@@ -156,6 +157,7 @@ from zoo_mcp.zoo_tools import (
     zoo_calculate_surface_area,
     zoo_calculate_volume,
     zoo_convert_cad_file,
+    zoo_create_cloud_project,
     zoo_evaluate_kcl,
     zoo_execute_kcl,
     zoo_execute_modeling_command,
@@ -2302,6 +2304,20 @@ async def project_read_file(
         project_id, max_project_bytes
     ).read_file(path, encoding="utf-8" if encoding == "utf-8" else None)
     return {**project_file_contents(content), "revision": revision}
+
+
+@mcp.tool(title="Create a cloud project", annotations=_WRITE)
+async def create_cloud_project(
+    title: str, library_id: str | None = None
+) -> CreatedCloudProject:
+    """Create a private Zoo cloud project with a starter main.kcl.
+
+    Supply a nonblank title and, optionally, the UUID of an accessible personal
+    or active-organization library. Omit library_id to create an unassigned
+    personal project. Pass the returned cloud:<uuid> project_id directly to
+    project_read_file, project_write_file, or other project filesystem tools.
+    """
+    return await zoo_create_cloud_project(title, library_id)
 
 
 def _shutdown_on_signal(signum: int, _frame: FrameType | None) -> None:

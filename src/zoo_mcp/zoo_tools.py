@@ -38,6 +38,7 @@ import kcl
 import trimesh
 from kittycad import AsyncKittyCAD
 from pydantic import ValidationError
+from typing_extensions import TypedDict
 
 if TYPE_CHECKING:
 
@@ -55,6 +56,7 @@ from kittycad.models import (
     ApiCallStatus,
     Axis,
     AxisDirectionPair,
+    CreateProjectRequest,
     Direction,
     FaceGetCenter,
     FaceGetGradient,
@@ -4196,6 +4198,77 @@ _PROJECT_TIMEOUT = 300.0
 _PROJECT_CACHE_BYTES = MAX_PROJECT_BYTES
 _PROJECT_CACHE_FILES = 1024
 _project_file_caches: WeakKeyDictionary = WeakKeyDictionary()
+
+
+class CreatedCloudProject(TypedDict):
+    project_id: str
+    title: str
+    library_id: str | None
+    entrypoint_path: str
+
+
+@api_operation
+async def zoo_create_cloud_project(
+    title: str, library_id: str | None = None
+) -> CreatedCloudProject:
+    title = title.strip()
+    if not title:
+        raise ZooMCPException(
+            "title must contain at least one non-whitespace character"
+        )
+
+    entrypoint_path = "main.kcl"
+    body = CreateProjectRequest(title=title, entrypoint_path=entrypoint_path)
+    if library_id is not None:
+        try:
+            body.library_id = Uuid(str(UUID(library_id)))
+        except ValueError as exc:
+            raise ZooMCPException("library_id must be a library UUID") from exc
+
+    try:
+        client = _new_zoo_client()
+    except ValueError as exc:
+        raise ZooMCPException(str(exc)) from exc
+
+    check_before_retry = (
+        "Check your Zoo cloud projects before retrying to avoid creating a duplicate."
+    )
+    try:
+        async with asyncio.timeout(_PROJECT_TIMEOUT), client:
+            project = await client.projects.create_project(
+                body=body,
+                file_attachments={entrypoint_path: b"// Add your model here.\n"},
+            )
+    except KittyCADAPIError as exc:
+        message = f"Project API request failed with {exc}"
+        if exc.status_code >= 500:
+            message += f". {check_before_retry}"
+        raise ZooMCPException(message) from exc
+    except (httpx.RequestError, TimeoutError) as exc:
+        raise ZooMCPException(
+            f"Project creation request failed ({type(exc).__name__}). {check_before_retry}"
+        ) from exc
+    except (json.JSONDecodeError, UnicodeDecodeError, ValidationError) as exc:
+        raise ZooMCPException(
+            f"Project creation returned an unreadable response. {check_before_retry}"
+        ) from exc
+
+    if project is None:
+        raise ZooMCPException(
+            f"Project creation returned an empty response. {check_before_retry}"
+        )
+    try:
+        project_id = f"cloud:{UUID(project.id)}"
+    except ValueError as exc:
+        raise ZooMCPException(
+            f"Project creation returned an invalid project ID. {check_before_retry}"
+        ) from exc
+    return {
+        "project_id": project_id,
+        "title": project.title,
+        "library_id": project.library_id,
+        "entrypoint_path": project.entrypoint_path,
+    }
 
 
 def _project_path(path: str) -> str:
