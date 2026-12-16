@@ -3120,7 +3120,7 @@ async def _exec_kcl_project(
     files: list[dict[str, str | list[int]]],
 ) -> Path:
     """Execute a KCL project through the server-side websocket protocol."""
-    request_id = ModelingCmdId(uuid4())
+    request_id = str(uuid4())
     request = {
         "type": "exec_kcl_project",
         "request_id": request_id,
@@ -3837,7 +3837,7 @@ async def _send_modeling_frame(
 
 
 def _skip_unrelated_modeling_failure(
-    response: dict[str, object], command_ids: Collection[ModelingCmdId]
+    response: dict[str, object], command_ids: Collection[ModelingCmdId | str]
 ) -> bool:
     """Raise matching command or session errors before the SDK validates error codes."""
     if response.get("success") is not False:

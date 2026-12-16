@@ -7,6 +7,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import AsyncMock, MagicMock
+from uuid import UUID
 
 import pytest
 import pytest_asyncio
@@ -794,6 +795,34 @@ async def test_execute_kcl_session_message_states_diagnostics_are_unavailable(
         "Real-execution diagnostics are not reported" in result.real_execution.message
     )
     assert result.mock_preflight.status == "succeeded"
+
+
+@pytest.mark.asyncio
+async def test_exec_kcl_project_uses_a_json_uuid(monkeypatch):
+    # Since kittycad 1.13.1, ModelingCmdId aliases UUID.
+    monkeypatch.setattr(zoo_tools, "ModelingCmdId", UUID)
+    websocket = AsyncMock()
+
+    async def recv() -> str:
+        request_id = json.loads(websocket.send.call_args.args[0])["request_id"]
+        assert UUID(request_id).version == 4
+        return json.dumps(
+            {
+                "success": True,
+                "request_id": request_id,
+                "resp": {
+                    "type": "exec_kcl_project",
+                    "data": {"result": {"Ok": {"artifact_graph": {"nodes": {}}}}},
+                },
+            }
+        )
+
+    websocket.recv.side_effect = recv
+    graph = await zoo_tools._exec_kcl_project(websocket, "main.kcl", [])
+    try:
+        assert json.loads(graph.read_text()) == {"nodes": {}}
+    finally:
+        graph.unlink(missing_ok=True)
 
 
 @pytest.mark.asyncio
