@@ -474,3 +474,24 @@ async def test_captured_project_is_shared_with_export(bindings, tmp_path):
     assert result.ok
     assert bindings.mock.await_args.args[0] == bindings.opened.await_args.args[0]
     bindings.opened.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_preview_callback_failure_preserves_execution_and_exports(
+    bindings, tmp_path
+):
+    bindings.session.preview_export = AsyncMock()
+
+    async def unavailable(export):
+        await export(1024)
+        raise RuntimeError("preview disconnected")
+
+    result = await zoo_evaluate_kcl(
+        kcl_code="x = 1",
+        final_preview=unavailable,
+        exports=[KclExportRequest("step", str(tmp_path))],
+    )
+    assert result.ok
+    assert result.exports[0].status == "succeeded"
+    bindings.opened.assert_awaited_once()
+    bindings.session.preview_export.assert_awaited_once_with(1024)
