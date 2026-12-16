@@ -404,7 +404,7 @@ async def calculate_center_of_mass(input_file: str, unit_length: str) -> dict | 
     Uploads the file to Zoo for a center-of-mass calculation.
 
     Args:
-        input_file (str): The path of the file to get the mass from. The file should be one of the supported formats: .fbx, .gltf, .obj, .ply, .sldprt, .step, .stp, .stl (case-insensitive)
+        input_file (str): The path of the file to get the mass from. The file should be one of the supported formats: .fbx, .gltf, .iges, .igs, .obj, .ply, .sldprt, .step, .stp, .stl (case-insensitive)
         unit_length (str): The unit of length to return the result in. One of 'cm', 'ft', 'in', 'm', 'mm', 'yd'
 
     Returns:
@@ -431,7 +431,7 @@ async def calculate_mass(
     Uploads the file to Zoo for a mass calculation.
 
     Args:
-        input_file (str): The path of the file to get the mass from. The file should be one of the supported formats: .fbx, .gltf, .obj, .ply, .sldprt, .step, .stp, .stl (case-insensitive)
+        input_file (str): The path of the file to get the mass from. The file should be one of the supported formats: .fbx, .gltf, .iges, .igs, .obj, .ply, .sldprt, .step, .stp, .stl (case-insensitive)
         unit_mass (str): The unit of mass to return the result in. One of 'g', 'kg', 'lb'.
         unit_density (str): The unit of density to calculate the mass. One of 'lb:ft3', 'kg:m3'.
         density (float): The density of the material.
@@ -461,7 +461,7 @@ async def calculate_surface_area(input_file: str, unit_area: str) -> float | str
     Uploads the file to Zoo for a surface-area calculation.
 
     Args:
-        input_file (str): The path of the file to get the surface area from. The file should be one of the supported formats: .fbx, .gltf, .obj, .ply, .sldprt, .step, .stp, .stl (case-insensitive)
+        input_file (str): The path of the file to get the surface area from. The file should be one of the supported formats: .fbx, .gltf, .iges, .igs, .obj, .ply, .sldprt, .step, .stp, .stl (case-insensitive)
         unit_area (str): The unit of area to return the result in. One of 'cm2', 'dm2', 'ft2', 'in2', 'km2', 'm2', 'mm2', 'yd2'.
 
     Returns:
@@ -486,7 +486,7 @@ async def calculate_volume(input_file: str, unit_volume: str) -> float | str:
     Uploads the file to Zoo for a volume calculation.
 
     Args:
-        input_file (str): The path of the file to get the volume from. The file should be one of the supported formats: .fbx, .gltf, .obj, .ply, .sldprt, .step, .stp, .stl (case-insensitive)
+        input_file (str): The path of the file to get the volume from. The file should be one of the supported formats: .fbx, .gltf, .iges, .igs, .obj, .ply, .sldprt, .step, .stp, .stl (case-insensitive)
         unit_volume (str): The unit of volume to return the result in. One of 'cm3', 'ft3', 'in3', 'm3', 'mm3', 'yd3', 'usfloz', 'usgal', 'l', 'ml'.
 
     Returns:
@@ -518,7 +518,7 @@ async def calculate_cad_physical_properties(
     for conversion to STL to measure the bounding box.
 
     Args:
-        input_file (str): The path of the file. The file should be one of the supported formats: .fbx, .gltf, .obj, .ply, .sldprt, .step, .stp, .stl (case-insensitive)
+        input_file (str): The path of the file. The file should be one of the supported formats: .fbx, .gltf, .iges, .igs, .obj, .ply, .sldprt, .step, .stp, .stl (case-insensitive)
         unit_length (str): The unit of length for center of mass. One of 'cm', 'ft', 'in', 'm', 'mm', 'yd'.
         unit_mass (str): The unit of mass for the mass result. One of 'g', 'kg', 'lb'.
         unit_density (str): The unit of density for the material. One of 'lb:ft3', 'kg:m3'.
@@ -557,7 +557,7 @@ async def calculate_bounding_box_cad(
     Reads STL meshes directly. Other formats are uploaded to Zoo for conversion to STL.
 
     Args:
-        input_file (str): The path of the CAD file. The file should be one of the supported formats: .fbx, .gltf, .obj, .ply, .sldprt, .step, .stp, .stl (case-insensitive)
+        input_file (str): The path of the CAD file. The file should be one of the supported formats: .fbx, .gltf, .iges, .igs, .obj, .ply, .sldprt, .step, .stp, .stl (case-insensitive)
 
     Returns:
         dict | str: A dictionary with 'center' (dict with x,y,z) and 'dimensions' (dict with x,y,z),
@@ -581,9 +581,9 @@ async def convert_cad_file(
     """Convert a CAD file from one format to another CAD file format.
 
     Args:
-        input_file (str): The input cad file to convert. The file should be one of the supported formats: .fbx, .gltf, .obj, .ply, .sldprt, .step, .stp, .stl (case-insensitive)
+        input_file (str): The input cad file to convert. The file should be one of the supported formats: .fbx, .gltf, .iges, .igs, .obj, .ply, .sldprt, .step, .stp, .stl (case-insensitive)
         export_path (str | None): The path to save the converted CAD file to. If the path is a directory, a temporary file will be created in the directory. If the path is a file, it will be overwritten if the extension is valid.
-        export_format (str | None): The format of the exported CAD file. This should be one of 'fbx', 'glb', 'gltf', 'obj', 'ply', 'step', 'stl'. If no format is provided, the default is 'step'.
+        export_format (str | None): The format of the exported CAD file. This should be one of 'fbx', 'glb', 'gltf', 'iges', 'obj', 'ply', 'step', 'stl'. If no format is provided, the default is 'step'.
 
     Returns:
         str: The path to the converted CAD file, or an error message if the operation fails.
@@ -971,8 +971,8 @@ async def import_cad_file(session_id: str, input_file: str) -> str:
 
     Args:
         session_id: The ID returned by start_modeling_session.
-        input_file: Path to a .fbx, .gltf, .obj, .ply, .sldprt, .step, .stp,
-                    or .stl file.
+        input_file: Path to a .fbx, .gltf, .iges, .igs, .obj, .ply, .sldprt,
+                    .step, .stp, or .stl file. IGES and STEP import as meshes.
 
     Returns:
         str: The modeling engine ID of the imported object.

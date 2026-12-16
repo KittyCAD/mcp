@@ -20,6 +20,9 @@ from kittycad.models import (
     FaceGetCenter,
     FaceGetGradient,
     FaceGetPosition,
+    FileConversion,
+    FileExportFormat,
+    FileImportFormat,
     FileVolume,
     ModelingCmd,
     Point3d,
@@ -637,6 +640,46 @@ async def test_convert_cad_file(cube_stl: str):
     result = _meta_result(response)
     assert Path(result).exists()
     assert Path(result).stat().st_size != 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "source, destination, src_format, output_format",
+    [
+        ("part.IGS", "part.step", FileImportFormat.IGES, FileExportFormat.STEP),
+        ("part.step", "part.igs", FileImportFormat.STEP, FileExportFormat.IGES),
+    ],
+)
+async def test_convert_iges(
+    monkeypatch,
+    tmp_path,
+    async_kittycad_client,
+    source,
+    destination,
+    src_format,
+    output_format,
+):
+    convert = AsyncMock(
+        return_value=FileConversion.model_construct(
+            status=ApiCallStatus.COMPLETED, outputs={destination: b"converted"}
+        )
+    )
+    monkeypatch.setattr(async_kittycad_client.file, "create_file_conversion", convert)
+    (tmp_path / source).write_bytes(b"original")
+    output = tmp_path / destination
+    response = await mcp.call_tool(
+        "convert_cad_file",
+        arguments={
+            "input_file": str(tmp_path / source),
+            "export_path": str(output),
+            "export_format": output_format.value,
+        },
+    )
+    assert _meta_result(response) == str(output)
+    assert output.read_bytes() == b"converted"
+    convert.assert_awaited_once_with(
+        src_format=src_format, output_format=output_format, body=b"original"
+    )
 
 
 @pytest.mark.asyncio

@@ -1642,6 +1642,29 @@ def test_step_import_uses_mesh_without_brep_fallback(extension: str) -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("extension", ["iges", "IGS"])
+async def test_import_iges_as_mesh(monkeypatch, tmp_path, extension):
+    part = tmp_path / f"part.{extension}"
+    part.write_bytes(b"IGES payload")
+    websocket = _stub_import_transport(monkeypatch)
+
+    async def recv():
+        request = bson.decode(websocket.send.call_args.args[0])
+        assert request["cmd"]["format"]["type"] == "iges"
+        assert request["cmd"]["format"]["target_representation"] == "mesh"
+        assert request["cmd"]["files"] == [
+            {"path": part.name, "data": part.read_bytes()}
+        ]
+        return _ok_frame(
+            request["cmd_id"],
+            zoo_tools.ResponseImportFiles(data=ImportFiles(object_id=ENTITY_ID)),
+        )
+
+    websocket.recv.side_effect = recv
+    assert await zoo_tools.zoo_import_cad_file("session-id", part) == str(ENTITY_ID)
+
+
+@pytest.mark.asyncio
 async def test_import_logs_safe_metadata_and_outcome(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,

@@ -92,7 +92,7 @@ async def test_all_outputs_share_execution_and_have_wire_safe_content(
             "physical_properties_request": {"properties": ["volume", "surface_area"]},
             "exports": [
                 {"format": fmt, "destination_dir": str(tmp_path / fmt)}
-                for fmt in ("step", "stl")
+                for fmt in ("step", "stl", "iges")
             ],
         }
     )
@@ -116,7 +116,8 @@ async def test_all_outputs_share_execution_and_have_wire_safe_content(
     bindings.opened.assert_awaited_once()
     bindings.session.snapshots.assert_awaited_once()
     bindings.session.measure.assert_awaited_once()
-    assert bindings.session.export.await_count == 2
+    assert bindings.session.export.await_count == 3
+    bindings.session.export.assert_any_await(kcl.FileExportFormat.Iges)
     bindings.session.close.assert_awaited_once()
 
 
