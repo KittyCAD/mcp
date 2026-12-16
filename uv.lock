@@ -606,7 +606,7 @@ wheels = [
 
 [[package]]
 name = "kittycad"
-version = "1.13.0"
+version = "1.13.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "attrs" },
@@ -619,9 +619,9 @@ dependencies = [
     { name = "truststore" },
     { name = "websockets" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/2b/79/68eda8400d833d75edfd42a5d8beb475fda36705ee39e3c5d2ba52b5b6d1/kittycad-1.13.0.tar.gz", hash = "sha256:3702802f6c94fbed64c67a4d6e5abf587ef5b4f6b028c9bee729a782c7898b9b", size = 264412, upload-time = "2026-11-20T17:42:49.614Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/5a/2a/b5a956b55e488f61a6c8eecffcbf21132914fd7e0c381c9ad2528130be0c/kittycad-1.13.1.tar.gz", hash = "sha256:f7eb49ebcd4d113e9000014c4c6e8481e817a8dbd415c046e8e260cba7cd5828", size = 269781, upload-time = "2026-12-15T19:16:00.164Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/8c/6d/52d5b9220ad9c1ee37e81656bfb6b6cf1903d32c92832f45f201e8ac6af9/kittycad-1.13.0-py3-none-any.whl", hash = "sha256:2b9d572abfbff8e4bf343a95b9e6daedf075284e37d5c17fd626a9a035ca2d4f", size = 445996, upload-time = "2026-11-20T17:42:48.526Z" },
+    { url = "https://files.pythonhosted.org/packages/f4/45/cdc16a5748f6e809ad70d9baa92e95eb45e22d3f153fe4ba29463e2f6d11/kittycad-1.13.1-py3-none-any.whl", hash = "sha256:c58af1b68660c0f0f119b05bca882fb6dcb025e101647b666986137221da91f9", size = 455799, upload-time = "2026-12-15T19:15:58.59Z" },
 ]
 
 [[package]]
@@ -1854,7 +1854,7 @@ wheels = [
 
 [[package]]
 name = "zoo-mcp"
-version = "0.39.5"
+version = "0.39.6"
 source = { editable = "." }
 dependencies = [
     { name = "aiofiles" },
@@ -1892,7 +1892,7 @@ requires-dist = [
     { name = "aiofiles", specifier = "<26.0" },
     { name = "httpx", specifier = ">=0.28,<1" },
     { name = "keyring", specifier = ">=25.6,<26" },
-    { name = "kittycad", specifier = ">=1.13.0,<2.0" },
+    { name = "kittycad", specifier = ">=1.13.1,<2.0" },
     { name = "markdown-it-py", specifier = ">=4.2,<5" },
     { name = "mcp", extras = ["cli"], specifier = ">=2.2.0,<3" },
     { name = "pillow", specifier = ">=13.0.0,<14.0" },
