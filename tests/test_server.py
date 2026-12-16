@@ -20,6 +20,9 @@ from kittycad.models import (
     FaceGetCenter,
     FaceGetGradient,
     FaceGetPosition,
+    FileConversion,
+    FileExportFormat,
+    FileImportFormat,
     FileVolume,
     ModelingCmd,
     Point3d,
@@ -640,13 +643,83 @@ async def test_convert_cad_file(cube_stl: str):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "source, destination, options, src_format, output_format",
+    [
+        ("part.IGS", "part.stp", {"export_format": "STEP"}, "iges", "step"),
+        ("part.step", "part.igs", {"export_format": "iges"}, "step", "iges"),
+        ("part.step", "part.IGS", {"export_format": None}, "step", "iges"),
+        ("part.step", "part.iges", {}, "step", "iges"),
+    ],
+)
+async def test_convert_iges(
+    monkeypatch,
+    tmp_path,
+    async_kittycad_client,
+    source,
+    destination,
+    options,
+    src_format,
+    output_format,
+):
+    convert = AsyncMock(
+        return_value=FileConversion.model_construct(
+            status=ApiCallStatus.COMPLETED, outputs={destination: b"converted"}
+        )
+    )
+    monkeypatch.setattr(async_kittycad_client.file, "create_file_conversion", convert)
+    (tmp_path / source).write_bytes(b"original")
+    output = tmp_path / destination
+    response = await mcp.call_tool(
+        "convert_cad_file",
+        arguments={
+            "input_file": str(tmp_path / source),
+            "export_path": str(output),
+            **options,
+        },
+    )
+    assert _meta_result(response) == str(output)
+    assert output.read_bytes() == b"converted"
+    convert.assert_awaited_once_with(
+        src_format=FileImportFormat(src_format),
+        output_format=FileExportFormat(output_format),
+        body=b"original",
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "requested, error",
+    [("step", "does not match"), ("asdf", "Unsupported export format")],
+)
+async def test_convert_rejects_invalid_format_before_upload(
+    monkeypatch, tmp_path, cube_stl, requested, error
+):
+    client = MagicMock()
+    monkeypatch.setattr(zoo_mcp.zoo_tools, "_new_zoo_client", client)
+    output = tmp_path / "part.igs"
+    output.write_bytes(b"keep")
+    response = await mcp.call_tool(
+        "convert_cad_file",
+        arguments={
+            "input_file": cube_stl,
+            "export_path": str(output),
+            "export_format": requested,
+        },
+    )
+    assert error in _meta_result(response)
+    client.assert_not_called()
+    assert output.read_bytes() == b"keep"
+
+
+@pytest.mark.asyncio
 async def test_convert_cad_file_error(empty_step: str):
     response = await mcp.call_tool(
         "convert_cad_file",
         arguments={
             "input_file": empty_step,
             "export_path": None,
-            "export_format": "asdf",
+            "export_format": "stl",
         },
     )
     result = _meta_result(response)

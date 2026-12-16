@@ -68,6 +68,7 @@ from kittycad.models import (
     FileMass,
     FileSurfaceArea,
     FileVolume,
+    IgesImportTargetRepresentation,
     ImageFormat,
     ImportFile,
     InputFormat3d,
@@ -90,6 +91,7 @@ from kittycad.models import (
 from kittycad.models.input_format3d import (
     OptionFbx,
     OptionGltf,
+    OptionIges,
     OptionObj,
     OptionPly,
     OptionSldprt,
@@ -222,7 +224,8 @@ def _new_zoo_client() -> AsyncKittyCAD:
     return client
 
 
-SUPPORTED_EXTS = {x.value.lower() for x in FileImportFormat} | {"stp"}
+_EXT_ALIASES = {"igs": "iges", "stp": "step"}
+SUPPORTED_EXTS = {fmt.value for fmt in FileImportFormat} | _EXT_ALIASES.keys()
 
 # The wall-clock budget for one modeling tool call, measured across every
 # websocket send and read. It has to stay under the reconnect budget of
@@ -254,11 +257,6 @@ _ASYNC_FILE_API_CALL_TYPES: dict[type[FileApiCall], str] = {
     FileMass: "file_mass",
     FileSurfaceArea: "file_surface_area",
     FileVolume: "file_volume",
-}
-
-# Map alternative extensions to their canonical FileImportFormat values
-_EXT_ALIASES = {
-    "stp": "step",
 }
 
 
@@ -399,14 +397,7 @@ def _parse_unit(value: str, mapping: dict[str, _T], unit_type_name: str) -> _T:
 
 
 def _normalize_ext(ext: str) -> str:
-    """Normalize a file extension to its canonical FileImportFormat value.
-
-    Args:
-        ext: The file extension (without the leading dot), case-insensitive.
-
-    Returns:
-        The normalized extension that can be used with FileImportFormat.
-    """
+    """Map a file extension without its leading dot to the SDK format name."""
     ext_lower = ext.lower()
     return _EXT_ALIASES.get(ext_lower, ext_lower)
 
@@ -821,6 +812,7 @@ class KCLExportFormat(Enum):
         "fbx": kcl.FileExportFormat.Fbx,
         "gltf": kcl.FileExportFormat.Gltf,
         "glb": kcl.FileExportFormat.Glb,
+        "iges": kcl.FileExportFormat.Iges,
         "obj": kcl.FileExportFormat.Obj,
         "ply": kcl.FileExportFormat.Ply,
         "step": kcl.FileExportFormat.Step,
@@ -924,7 +916,7 @@ async def zoo_calculate_center_of_mass(
     """Calculate the center of mass of the file
 
     Args:
-        file_path(Path | str): The path to the file. The file should be one of the supported formats: .fbx, .gltf, .obj, .ply, .sldprt, .step, .stp, .stl (case-insensitive)
+        file_path(Path | str): The path to the file. The file should be one of the supported formats: .fbx, .gltf, .iges, .igs, .obj, .ply, .sldprt, .step, .stp, .stl (case-insensitive)
         unit_length(str): The unit length to return. This should be one of 'cm', 'ft', 'in', 'm', 'mm', 'yd'
 
     Returns:
@@ -972,7 +964,7 @@ async def zoo_calculate_mass(
     """Calculate the mass of the file in the requested unit
 
     Args:
-        file_path(Path | str): The path to the file. The file should be one of the supported formats: .fbx, .gltf, .obj, .ply, .sldprt, .step, .stl  (case-insensitive)
+        file_path(Path | str): The path to the file. The file should be one of the supported formats: .fbx, .gltf, .iges, .igs, .obj, .ply, .sldprt, .step, .stp, .stl (case-insensitive)
         unit_mass(str): The unit mass to return. This should be one of 'g', 'kg', 'lb'.
         unit_density(str): The unit density of the material. This should be one of 'lb:ft3', 'kg:m3'.
         density(float): The density of the material.
@@ -1018,7 +1010,7 @@ async def zoo_calculate_surface_area(file_path: Path | str, unit_area: str) -> f
     """Calculate the surface area of the file in the requested unit
 
     Args:
-        file_path (Path | str): The path to the file. The file should be one of the supported formats: .fbx, .gltf, .obj, .ply, .sldprt, .step, .stp, .stl (case-insensitive)
+        file_path (Path | str): The path to the file. The file should be one of the supported formats: .fbx, .gltf, .iges, .igs, .obj, .ply, .sldprt, .step, .stp, .stl (case-insensitive)
         unit_area (str): The unit area to return. This should be one of 'cm2', 'dm2', 'ft2', 'in2', 'km2', 'm2', 'mm2', 'yd2'.
 
     Returns:
@@ -1062,7 +1054,7 @@ async def zoo_calculate_volume(file_path: Path | str, unit_vol: str) -> float:
     """Calculate the volume of the file in the requested unit
 
     Args:
-        file_path (Path | str): The path to the file. The file should be one of the supported formats: .fbx, .gltf, .obj, .ply, .sldprt, .step, .stp, .stl (case-insensitive)
+        file_path (Path | str): The path to the file. The file should be one of the supported formats: .fbx, .gltf, .iges, .igs, .obj, .ply, .sldprt, .step, .stp, .stl (case-insensitive)
         unit_vol (str): The unit volume to return. This should be one of 'cm3', 'ft3', 'in3', 'm3', 'mm3', 'yd3', 'usfloz', 'usgal', 'l', 'ml'.
 
     Returns:
@@ -1100,56 +1092,40 @@ async def zoo_calculate_volume(file_path: Path | str, unit_vol: str) -> float:
 
 
 def _get_input_format(ext: str) -> InputFormat3d | None:
-    match ext.lower():
+    # The SDK defaults for STEP and IGES are plain dicts, which warn on serialization.
+    coords = System(
+        forward=AxisDirectionPair(axis=Axis.Y, direction=Direction.NEGATIVE),
+        up=AxisDirectionPair(axis=Axis.Z, direction=Direction.POSITIVE),
+    )
+    match _normalize_ext(ext):
         case "fbx":
             return InputFormat3d(OptionFbx())
         case "gltf":
             return InputFormat3d(OptionGltf())
+        case "iges":
+            return InputFormat3d(
+                OptionIges(
+                    coords=coords,
+                    split_closed_faces=False,
+                    target_representation=IgesImportTargetRepresentation.MESH,
+                )
+            )
         case "obj":
-            return InputFormat3d(
-                OptionObj(
-                    coords=System(
-                        forward=AxisDirectionPair(
-                            axis=Axis.Y, direction=Direction.NEGATIVE
-                        ),
-                        up=AxisDirectionPair(axis=Axis.Z, direction=Direction.POSITIVE),
-                    ),
-                    units=UnitLength.MM,
-                )
-            )
+            return InputFormat3d(OptionObj(coords=coords, units=UnitLength.MM))
         case "ply":
-            return InputFormat3d(
-                OptionPly(
-                    coords=System(
-                        forward=AxisDirectionPair(
-                            axis=Axis.Y, direction=Direction.NEGATIVE
-                        ),
-                        up=AxisDirectionPair(axis=Axis.Z, direction=Direction.POSITIVE),
-                    ),
-                    units=UnitLength.MM,
-                )
-            )
+            return InputFormat3d(OptionPly(coords=coords, units=UnitLength.MM))
         case "sldprt":
             return InputFormat3d(OptionSldprt(split_closed_faces=True))
-        case "step" | "stp":
+        case "step":
             return InputFormat3d(
                 OptionStep(
+                    coords=coords,
                     split_closed_faces=False,
                     target_representation=StepImportTargetRepresentation.MESH,
                 )
             )
         case "stl":
-            return InputFormat3d(
-                OptionStl(
-                    coords=System(
-                        forward=AxisDirectionPair(
-                            axis=Axis.Y, direction=Direction.NEGATIVE
-                        ),
-                        up=AxisDirectionPair(axis=Axis.Z, direction=Direction.POSITIVE),
-                    ),
-                    units=UnitLength.MM,
-                )
-            )
+            return InputFormat3d(OptionStl(coords=coords, units=UnitLength.MM))
     return None
 
 
@@ -1157,8 +1133,7 @@ def _get_input_format(ext: str) -> InputFormat3d | None:
 async def zoo_import_cad_file(session_id: str, input_file: Path | str) -> str:
     """Import a CAD file into the scene and return the imported object's id.
 
-    STEP files are always imported as meshes. B-rep STEP import is not supported,
-    and import failure is returned without a B-rep fallback.
+    STEP and IGES files are imported as meshes without a B-rep fallback.
     """
     input_file = Path(input_file)
 
@@ -1250,7 +1225,7 @@ async def zoo_calculate_cad_physical_properties(
     NOTE: The bounding box will be returned in the same unit length as the original CAD file.
 
     Args:
-        file_path (Path | str): The path to the file. The file should be one of the supported formats: .fbx, .gltf, .obj, .ply, .sldprt, .step, .stp, .stl (case-insensitive)
+        file_path (Path | str): The path to the file. The file should be one of the supported formats: .fbx, .gltf, .iges, .igs, .obj, .ply, .sldprt, .step, .stp, .stl (case-insensitive)
         unit_length (str): The unit of length for center of mass. One of 'cm', 'ft', 'in', 'm', 'mm', 'yd'.
         unit_mass (str): The unit of mass for the mass result. One of 'g', 'kg', 'lb'.
         unit_density (str): The unit of density for the material. One of 'lb:ft3', 'kg:m3'.
@@ -1527,7 +1502,7 @@ async def zoo_calculate_bounding_box_cad(
     Converts the CAD file to STL via the Zoo API, then parses the mesh to compute the bounding box.
 
     Args:
-        file_path (Path | str): The path to the CAD file. Supported formats: .fbx, .gltf, .obj, .ply, .sldprt, .step, .stp, .stl (case-insensitive)
+        file_path (Path | str): The path to the CAD file. Supported formats: .fbx, .gltf, .iges, .igs, .obj, .ply, .sldprt, .step, .stp, .stl (case-insensitive)
 
     Returns:
         dict: A dictionary with 'center' (dict with x,y,z) and 'dimensions' (dict with x,y,z). The unit of the center and dimensions is the same as original unit of the CAD file.
@@ -1571,71 +1546,67 @@ async def zoo_calculate_bounding_box_cad(
     return await asyncio.to_thread(_compute_stl_bounding_box, stl_data)
 
 
+@dataclass(frozen=True)
+class _ExportDestination:
+    format: FileExportFormat
+    file: Path | None = None
+    directory: Path | None = None
+
+    async def write(self, contents: bytes) -> Path:
+        """Open the destination only after the exporter has returned its contents."""
+        if self.file is not None:
+            async with aiofiles.open(self.file, "wb") as out:
+                await out.write(contents)
+            return self.file
+
+        async with aiofiles.tempfile.NamedTemporaryFile(
+            dir=self.directory, suffix=f".{self.format.value}", delete=False
+        ) as out:
+            await out.write(contents)
+            return Path(out.name)
+
+
+def _resolve_export_destination(
+    export_path: Path | str | None, export_format: str | None
+) -> _ExportDestination:
+    """Infer the format from a filename or default to STEP for a temporary file."""
+
+    def parse_format(name: str) -> FileExportFormat:
+        try:
+            return FileExportFormat(_normalize_ext(name))
+        except ValueError as exc:
+            raise ZooMCPException(f"Unsupported export format '{name}'") from exc
+
+    requested = parse_format(export_format) if export_format is not None else None
+    path = Path(export_path) if export_path is not None else None
+    if path is None or path.is_dir():
+        return _ExportDestination(requested or FileExportFormat.STEP, directory=path)
+    if not path.suffix:
+        raise ZooMCPException(
+            "Provide an output filename with an extension or an existing directory"
+        )
+
+    inferred = parse_format(path.suffix[1:])
+    if requested is not None and requested != inferred:
+        raise ZooMCPException(
+            f"Export format '{requested}' does not match destination extension '{path.suffix}'"
+        )
+    return _ExportDestination(inferred, file=path)
+
+
 @api_operation
 async def zoo_convert_cad_file(
     input_file: Path | str,
     export_path: Path | str | None = None,
-    export_format: FileExportFormat | str | None = FileExportFormat.STEP,
+    export_format: FileExportFormat | str | None = None,
 ) -> Path:
-    """Convert a cad file to another cad file
-
-    Args:
-        input_file (Path | str): path to the CAD file to convert. The file should be one of the supported formats: .fbx, .gltf, .obj, .ply, .sldprt, .step, .stp, .stl (case-insensitive)
-        export_path (Path | str | None): The path to save the cad file. If no path is provided, a temporary file will be created. If the path is a directory, a temporary file will be created in the directory. If the path is a file, it will be overwritten if the extension is valid.
-        export_format (FileExportFormat | str | None): format to export the KCL code to. This should be one of 'fbx', 'glb', 'gltf', 'obj', 'ply', 'step', 'stl'. If no format is provided, the default is 'step'.
-
-    Returns:
-        Path: Return the path to the exported model if successful
-    """
-
+    """Convert a CAD file, inferring the format from the destination when omitted."""
     input_file = Path(input_file)
-    input_ext = input_file.suffix.split(".")[1].lower()
+    input_ext = input_file.suffix[1:].lower()
     if input_ext not in SUPPORTED_EXTS:
-        logger.error("The provided input path does not have a valid extension")
         raise ZooMCPException("The provided input path does not have a valid extension")
-    logger.info("Converting the cad file %s", str(input_file.resolve()))
-
-    # check the export format
-    if not export_format:
-        logger.warning("No export format provided, defaulting to step")
-        export_format = FileExportFormat.STEP
-    else:
-        try:
-            export_format = FileExportFormat(export_format)
-        except ValueError:
-            logger.warning(
-                "Invalid export format %s provided, defaulting to step", export_format
-            )
-            export_format = FileExportFormat.STEP
-
-    if export_path is None:
-        logger.warning("No export path provided, creating a temporary file")
-        export_path = await aiofiles.tempfile.NamedTemporaryFile(
-            delete=False, suffix=f".{export_format.value.lower()}"
-        )
-        export_path = Path(export_path.name)
-    else:
-        export_path = Path(export_path)
-        if export_path.suffix:
-            ext = export_path.suffix.split(".")[1]
-            if ext not in [i.value for i in FileExportFormat]:
-                logger.warning(
-                    "The provided export path does not have a valid extension, using a temporary file instead"
-                )
-                export_path = await aiofiles.tempfile.NamedTemporaryFile(
-                    dir=export_path.parent.resolve(),
-                    delete=False,
-                    suffix=f".{export_format.value.lower()}",
-                )
-            else:
-                logger.warning("The provided export path is a file, overwriting")
-        else:
-            export_path = await aiofiles.tempfile.NamedTemporaryFile(
-                dir=export_path.resolve(),
-                delete=False,
-                suffix=f".{export_format.value.lower()}",
-            )
-            logger.info("Using provided export path: %s", str(export_path.name))
+    destination = _resolve_export_destination(export_path, export_format)
+    logger.info("Converting %s to %s", input_file.resolve(), destination.format)
 
     async with aiofiles.open(input_file, "rb") as inp:
         data = await inp.read()
@@ -1643,7 +1614,7 @@ async def zoo_convert_cad_file(
     async with _new_zoo_client() as client:
         export_response = await client.file.create_file_conversion(
             src_format=FileImportFormat(_normalize_ext(input_ext)),
-            output_format=FileExportFormat(export_format),
+            output_format=destination.format,
             body=data,
         )
         export_response = await _resolve_file_api_call(
@@ -1653,16 +1624,10 @@ async def zoo_convert_cad_file(
             "convert file",
         )
 
-    if export_response.outputs is None:
-        logger.error("Failed to convert file")
-        raise ZooMCPException("Failed to convert file no output response")
+    if not export_response.outputs:
+        raise ZooMCPException("File conversion returned no files")
 
-    async with aiofiles.open(export_path, "wb") as out:
-        await out.write(next(iter(export_response.outputs.values())))
-
-    logger.info("KCL project exported successfully to %s", str(export_path.resolve()))
-
-    return export_path
+    return await destination.write(next(iter(export_response.outputs.values())))
 
 
 @dataclass
@@ -1741,7 +1706,7 @@ ResultZooExecuteKcl: TypeAlias = ResultZooExecuteKclLocal | ResultZooExecuteKclR
 
 @dataclass(frozen=True)
 class KclExportRequest:
-    format: Literal["fbx", "glb", "gltf", "obj", "ply", "sldprt", "step", "stl"]
+    format: Literal["fbx", "glb", "gltf", "iges", "obj", "ply", "sldprt", "step", "stl"]
     destination_dir: str
 
 
@@ -2693,78 +2658,34 @@ async def zoo_export_kcl(
     kcl_code: str | None = None,
     kcl_path: Path | str | None = None,
     export_path: Path | str | None = None,
-    export_format: kcl.FileExportFormat | str | None = kcl.FileExportFormat.Step,
+    export_format: kcl.FileExportFormat | str | None = None,
 ) -> Path:
-    """Export KCL code to a CAD file. Either kcl_code or kcl_path must be provided. If kcl_path is provided, it should point to a .kcl file or a directory containing a main.kcl file.
-
-    Args:
-        kcl_code (str | None): KCL code
-        kcl_path (Path | str | None): KCL path, the path should point to a .kcl file or a directory containing a main.kcl file.
-        export_path (Path | str | None): path to save the step file, this should be a directory or a file with the appropriate extension. If no path is provided, a temporary file will be created.
-        export_format (kcl.FileExportFormat | str | None): format to export the KCL code to. This should be one of 'fbx', 'glb', 'gltf', 'obj', 'ply', 'step', 'stl'. If no format is provided, the default is 'step'.
-
-    Returns:
-        Path: Return the path to the exported model if successful
-    """
-
-    logger.info("Exporting KCL to Step")
-
+    """Export KCL to a CAD file, inferring the format from the destination when omitted."""
     _check_kcl_code_or_path(kcl_code, kcl_path)
 
-    # check the export format
-    if not export_format:
-        logger.warning("No export format provided, defaulting to step")
-        export_format = kcl.FileExportFormat.Step
-    elif isinstance(export_format, str):
-        if export_format not in KCLExportFormat.formats.value:
-            logger.warning(
-                "Invalid export format %s provided, defaulting to step", export_format
-            )
-            export_format = kcl.FileExportFormat.Step
-        else:
-            export_format = KCLExportFormat.formats.value[export_format]
-
-    if export_path is None:
-        logger.warning("No export path provided, creating a temporary file")
-        export_path = await aiofiles.tempfile.NamedTemporaryFile(
-            delete=False, suffix=f".{str(export_format).split('.')[1].lower()}"
+    if isinstance(export_format, kcl.FileExportFormat):
+        # The native bindings expose FileExportFormat.Step without a .name attribute.
+        destination = _resolve_export_destination(
+            export_path, str(export_format).rsplit(".", 1)[-1]
         )
-        export_path = Path(export_path.name)
+        fmt = export_format
     else:
-        export_path = Path(export_path)
-        if export_path.suffix:
-            ext = export_path.suffix.split(".")[1]
-            if ext not in [i.value for i in FileExportFormat]:
-                logger.warning(
-                    "The provided export path does not have a valid extension, using a temporary file instead"
-                )
-                export_path = await aiofiles.tempfile.NamedTemporaryFile(
-                    dir=export_path.parent.resolve(),
-                    delete=False,
-                    suffix=f".{str(export_format).split('.')[1].lower()}",
-                )
-            else:
-                logger.warning("The provided export path is a file, overwriting")
-        else:
-            export_path = await aiofiles.tempfile.NamedTemporaryFile(
-                dir=export_path.resolve(),
-                delete=False,
-                suffix=f".{str(export_format).split('.')[1].lower()}",
+        destination = _resolve_export_destination(export_path, export_format)
+        fmt = KCLExportFormat.formats.value.get(destination.format.value)
+        if fmt is None:
+            raise ZooMCPException(
+                f"Unsupported KCL export format '{destination.format}'"
             )
-            logger.info("Using provided export path: %s", str(export_path.name))
 
-    async with aiofiles.open(export_path, "wb") as out:
+    async def export(session: kcl.KclSession) -> list[kcl.RawFile]:
+        return await session.export(fmt)
 
-        async def export(session: kcl.KclSession) -> list[kcl.RawFile]:
-            return await session.export(export_format)
-
-        export_response = await _execute_kcl_with_retries(
-            export, kcl_code, kcl_path, _operation="export_kcl"
-        )
-        await out.write(bytes(export_response[0].contents))
-
-    logger.info("KCL exported successfully to %s", str(export_path))
-    return Path(export_path)
+    files = await _execute_kcl_with_retries(
+        export, kcl_code, kcl_path, _operation="export_kcl"
+    )
+    if not files:
+        raise ZooMCPException("KCL export returned no files")
+    return await destination.write(bytes(files[0].contents))
 
 
 async def zoo_format_kcl(
