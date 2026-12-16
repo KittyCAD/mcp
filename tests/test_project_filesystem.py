@@ -12,12 +12,14 @@ from email.parser import BytesParser
 from uuid import NAMESPACE_URL, uuid5
 
 import httpx
+import kcl
 import pytest
 from kittycad import AsyncKittyCAD
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolResult, TextContent
 
 from zoo_mcp import ZooMCPException, client_config, zoo_tools
+from zoo_mcp.api_call_events import capture_api_call_events
 from zoo_mcp.client_config import ZooClientConfig, use_client_config
 from zoo_mcp.server import mcp, project_stat, project_write_file
 from zoo_mcp.zoo_tools import ProjectFileSystem
@@ -34,6 +36,30 @@ def project_zip(entries):
         for path, data in entries:
             archive.writestr(path, data)
     return content.getvalue()
+
+
+def project_upload(request):
+    mime = BytesParser(policy=policy.default).parsebytes(
+        b"Content-Type: "
+        + request.headers["Content-Type"].encode()
+        + b"\r\n\r\n"
+        + request.content
+    )
+    assert mime.get_content_type() == "multipart/form-data"
+    files: dict[str, bytes] = {}
+    body = None
+    for part in mime.iter_parts():
+        payload = part.get_payload(decode=True)
+        assert isinstance(payload, bytes)
+        if part.get_param("name", header="content-disposition") == "body":
+            assert part.get_content_type() == "application/json"
+            body = json.loads(payload)
+        else:
+            filename = part.get_filename()
+            assert isinstance(filename, str)
+            files[filename] = payload
+    assert body is not None
+    return body, files
 
 
 class ProjectAPI:
@@ -136,24 +162,7 @@ class ProjectAPI:
             assert request.url.path == f"/custom/user/projects/{PROJECT_ID[6:]}"
             return httpx.Response(200, json=self.metadata())
         assert request.method == "PUT"
-        mime = BytesParser(policy=policy.default).parsebytes(
-            b"Content-Type: "
-            + request.headers["Content-Type"].encode()
-            + b"\r\n\r\n"
-            + request.content
-        )
-        files: dict[str, bytes] = {}
-        body = None
-        for part in mime.iter_parts():
-            payload = part.get_payload(decode=True)
-            assert isinstance(payload, bytes)
-            if part.get_param("name", header="content-disposition") == "body":
-                body = json.loads(payload)
-            else:
-                filename = part.get_filename()
-                assert isinstance(filename, str)
-                files[filename] = payload
-        assert body is not None
+        body, files = project_upload(request)
         self.uploads.append((body, files))
         if self.failure == "conflict":
             self.failure = None
@@ -228,6 +237,166 @@ def project_transport(monkeypatch):
         )
 
     return install
+
+
+@pytest.mark.asyncio
+async def test_create_cloud_project_registration():
+    tool = next(
+        tool for tool in await mcp.list_tools() if tool.name == "create_cloud_project"
+    )
+    assert tool.title == "Create a cloud project"
+    assert tool.input_schema["required"] == ["title"]
+    assert set(tool.input_schema["properties"]) == {"title", "library_id"}
+    assert tool.annotations is not None
+    assert tool.annotations.read_only_hint is False
+    assert tool.annotations.destructive_hint is False
+    assert tool.annotations.idempotent_hint is not True
+    assert tool.annotations.open_world_hint is False
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("library_id", [None, "A0000000-0000-4000-8000-000000000002"])
+async def test_create_cloud_project_uploads_starter_and_returns_filesystem_id(
+    httpx_mock, library_id
+):
+    remote = ProjectAPI()
+    title = "Bracket é"
+    args = {"title": f"  {title}  "}
+    expected_body = {
+        "title": title,
+        "entrypoint_path": "main.kcl",
+        "description": "",
+        "category_ids": [],
+    }
+    if library_id is not None:
+        args["library_id"] = library_id
+        expected_body["library_id"] = library_id.lower()
+
+    def create(request):
+        assert request.headers["Authorization"] == "Bearer test-token"
+        assert request.headers["X-Caller"] == "project-owner"
+        body, files = project_upload(request)
+        assert body == expected_body
+        assert set(files) == {"main.kcl"}
+        assert files["main.kcl"]
+        assert kcl.parse_code(files["main.kcl"].decode())
+        remote.files = {**files, "project.toml": CLOUD_STAMP}
+        return httpx.Response(
+            201,
+            headers={"x-request-id": "create-request"},
+            json={
+                **remote.metadata(),
+                **body,
+                "publication_status": "private",
+            },
+        )
+
+    httpx_mock.add_callback(
+        create, method="POST", url="https://api.example.test/custom/user/projects"
+    )
+    httpx_mock.add_callback(remote.handle, method="GET", is_reusable=True)
+    config = ZooClientConfig(
+        "test-token", "https://api.example.test/custom/", {"X-Caller": "project-owner"}
+    )
+    with use_client_config(config):
+        with capture_api_call_events() as events:
+            created = await mcp.call_tool("create_cloud_project", args)
+        assert [
+            (event.operation, event.source, event.api_call_id) for event in events
+        ] == [("zoo_create_cloud_project", "rest", "create-request")]
+        assert isinstance(created, CallToolResult)
+        assert created.structured_content == {
+            "project_id": PROJECT_ID,
+            "title": title,
+            "library_id": expected_body.get("library_id"),
+            "entrypoint_path": "main.kcl",
+        }
+        read = await mcp.call_tool(
+            "project_read_file",
+            {
+                "project_id": created.structured_content["project_id"],
+                "path": "main.kcl",
+            },
+        )
+    assert isinstance(read, CallToolResult)
+    assert isinstance(read.content[0], TextContent)
+    assert json.loads(read.content[0].text) == {
+        "contents": remote.files["main.kcl"].decode(),
+        "encoding": "utf-8",
+        "revision": str(remote.revision),
+    }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "args, message",
+    [
+        ({"title": " \t\n"}, "title must contain"),
+        (
+            {"title": "Bracket", "library_id": PROJECT_ID},
+            "library_id must be a library UUID",
+        ),
+    ],
+)
+async def test_create_cloud_project_rejects_invalid_input(httpx_mock, args, message):
+    with pytest.raises(ToolError, match=message):
+        await mcp.call_tool("create_cloud_project", args)
+    assert httpx_mock.get_requests() == []
+
+
+@pytest.mark.asyncio
+async def test_create_cloud_project_requires_credentials(monkeypatch):
+    monkeypatch.setattr(client_config, "_saved_login", None)
+    monkeypatch.setattr(client_config, "_local_config", ZooClientConfig(""))
+    with pytest.raises(ToolError, match="auth login|ZOO_API_TOKEN"):
+        await mcp.call_tool("create_cloud_project", {"title": "Bracket"})
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "status, response, message",
+    [
+        (
+            403,
+            {
+                "json": {
+                    "message": "Library access denied",
+                    "error_code": "ForbiddenLibrary",
+                }
+            },
+            "403.*ForbiddenLibrary",
+        ),
+        (503, {}, "503.*before retrying"),
+        (201, {"content": b"invalid JSON"}, "unreadable response.*before retrying"),
+        (201, {}, "empty response.*before retrying"),
+    ],
+)
+async def test_create_cloud_project_surfaces_api_error(
+    httpx_mock, status, response, message
+):
+    url = "https://api.example.test/custom/user/projects"
+    httpx_mock.add_response(
+        method="POST", url=url, status_code=status, is_reusable=True, **response
+    )
+    with (
+        use_client_config(
+            ZooClientConfig("test-token", "https://api.example.test/custom")
+        ),
+        pytest.raises(ToolError, match=message),
+    ):
+        await mcp.call_tool("create_cloud_project", {"title": "Bracket"})
+    assert len(httpx_mock.get_requests()) == 1
+
+
+@pytest.mark.asyncio
+async def test_create_cloud_project_does_not_retry_a_lost_response(httpx_mock):
+    httpx_mock.add_exception(httpx.ReadTimeout("response lost"), is_reusable=True)
+    with (
+        use_client_config(ZooClientConfig("test-token", "https://api.example.test")),
+        pytest.raises(ToolError, match="ReadTimeout.*before retrying"),
+    ):
+        await mcp.call_tool("create_cloud_project", {"title": "Bracket"})
+    assert len(httpx_mock.get_requests()) == 1
 
 
 @pytest.mark.asyncio

@@ -140,6 +140,7 @@ from zoo_mcp.utils.image_utils import (
 from zoo_mcp.zoo_tools import (
     MAX_PROJECT_BYTES,
     CameraView,
+    CreatedCloudProject,
     FaceInfo,
     KclExportRequest,
     KclPhysicalPropertiesRequest,
@@ -156,6 +157,7 @@ from zoo_mcp.zoo_tools import (
     zoo_calculate_surface_area,
     zoo_calculate_volume,
     zoo_convert_cad_file,
+    zoo_create_cloud_project,
     zoo_evaluate_kcl,
     zoo_execute_kcl,
     zoo_execute_modeling_command,
@@ -247,6 +249,17 @@ async def _lifespan(_server: MCPServer) -> AsyncGenerator[None, None]:
 
 mcp = MCPServer(
     name="Zoo MCP Server",
+    instructions=(
+        "When the user chooses Zoo to create or edit a CAD model, build the "
+        "geometry in KCL and provide the editable source. If unsure whether "
+        "KCL supports a feature, check lookup_kcl_docs and try a small KCL "
+        "example. Use evaluate_kcl to run the model and collect requested "
+        "previews, measurements, and exports together. "
+        "Pass snapshot_request={} for an isometric preview. Use snapshot "
+        "to preview a model already in an open session. If Zoo cannot produce "
+        "a requested output, keep the working KCL and explain the specific "
+        "limitation before switching workflows."
+    ),
     log_level="INFO",
     lifespan=_lifespan,
 )
@@ -285,7 +298,7 @@ async def _modeling_command(
     )
 
 
-@mcp.tool(annotations=_WRITE)
+@mcp.tool(title="Upload a job input file", annotations=_WRITE)
 async def upload_job_execution_input(input_file: str) -> UploadedInput:
     """Upload a file from the MCP server. Use the returned ID as an input to submit_job_execution."""
     path = Path(input_file)
@@ -295,7 +308,7 @@ async def upload_job_execution_input(input_file: str) -> UploadedInput:
         return await client.upload(path)
 
 
-@mcp.tool(annotations=_WRITE)
+@mcp.tool(title="Start a job", annotations=_WRITE)
 async def submit_job_execution(
     submission: ExecutionSubmission,
     idempotency_key: Annotated[str, Field(min_length=1, max_length=128)],
@@ -307,13 +320,15 @@ async def submit_job_execution(
         return await client.submit(submission, idempotency_key)
 
 
-mcp.add_tool(get_job_execution, annotations=_READ_ONLY)
-mcp.add_tool(list_job_executions, annotations=_READ_ONLY)
-mcp.add_tool(read_job_execution_logs, annotations=_READ_ONLY)
-mcp.add_tool(cancel_job_execution, annotations=_DESTRUCTIVE_WRITE)
+mcp.add_tool(
+    get_job_execution, title="Get job status and results", annotations=_READ_ONLY
+)
+mcp.add_tool(list_job_executions, title="List jobs", annotations=_READ_ONLY)
+mcp.add_tool(read_job_execution_logs, title="Read job logs", annotations=_READ_ONLY)
+mcp.add_tool(cancel_job_execution, title="Cancel a job", annotations=_DESTRUCTIVE_WRITE)
 
 
-@mcp.tool(annotations=_WRITE)
+@mcp.tool(title="Read or download a job output", annotations=_WRITE)
 async def use_job_execution_artifact(
     job_id: UUID,
     artifact_id: UUID,
@@ -383,7 +398,7 @@ def _save_execution_artifact(source: Path, destination: Path) -> None:
             raise ExecutionError("The download destination already exists.") from None
 
 
-@mcp.tool(annotations=_WRITE)
+@mcp.tool(title="Calculate center of mass", annotations=_WRITE)
 async def calculate_center_of_mass(input_file: str, unit_length: str) -> dict | str:
     """Calculate the center of mass of a 3d object represented by the input file.
 
@@ -408,7 +423,7 @@ async def calculate_center_of_mass(input_file: str, unit_length: str) -> dict | 
         return f"There was an error calculating the center of mass of the file: {e}"
 
 
-@mcp.tool(annotations=_WRITE)
+@mcp.tool(title="Calculate mass", annotations=_WRITE)
 async def calculate_mass(
     input_file: str, unit_mass: str, unit_density: str, density: float
 ) -> float | str:
@@ -440,7 +455,7 @@ async def calculate_mass(
         return f"There was an error calculating the mass of the file: {e}"
 
 
-@mcp.tool(annotations=_WRITE)
+@mcp.tool(title="Calculate surface area", annotations=_WRITE)
 async def calculate_surface_area(input_file: str, unit_area: str) -> float | str:
     """Calculate the surface area of a 3d object represented by the input file.
 
@@ -465,7 +480,7 @@ async def calculate_surface_area(input_file: str, unit_area: str) -> float | str
         return f"There was an error calculating the surface area of the file: {e}"
 
 
-@mcp.tool(annotations=_WRITE)
+@mcp.tool(title="Calculate volume", annotations=_WRITE)
 async def calculate_volume(input_file: str, unit_volume: str) -> float | str:
     """Calculate the volume of a 3d object represented by the input file.
 
@@ -488,7 +503,7 @@ async def calculate_volume(input_file: str, unit_volume: str) -> float | str:
         return f"There was an error calculating the volume of the file: {e}"
 
 
-@mcp.tool(annotations=_WRITE)
+@mcp.tool(title="Calculate CAD physical properties", annotations=_WRITE)
 async def calculate_cad_physical_properties(
     input_file: str,
     unit_length: str,
@@ -534,7 +549,7 @@ async def calculate_cad_physical_properties(
         return f"There was an error calculating physical properties of the file: {e}"
 
 
-@mcp.tool(annotations=_WRITE)
+@mcp.tool(title="Measure the CAD bounding box", annotations=_WRITE)
 async def calculate_bounding_box_cad(
     input_file: str,
 ) -> dict | str:
@@ -558,7 +573,7 @@ async def calculate_bounding_box_cad(
         return f"There was an error calculating the bounding box of the file: {e}"
 
 
-@mcp.tool(annotations=_DESTRUCTIVE_WRITE)
+@mcp.tool(title="Convert a CAD file", annotations=_DESTRUCTIVE_WRITE)
 async def convert_cad_file(
     input_file: str,
     export_path: str | None,
@@ -590,7 +605,7 @@ class ExecuteKclOutput(TypedDict):
     result: ResultZooExecuteKcl
 
 
-@mcp.tool(annotations=_DESTRUCTIVE_WRITE)
+@mcp.tool(title="Execute KCL", annotations=_DESTRUCTIVE_WRITE)
 async def execute_kcl(
     kcl_code: str | None = None,
     kcl_path: str | None = None,
@@ -813,7 +828,7 @@ class EvaluationPhysicalPropertiesRequest:
         return KclPhysicalPropertiesRequest(**asdict(self))
 
 
-@mcp.tool(annotations=_WRITE)
+@mcp.tool(title="Evaluate a KCL model", annotations=_WRITE)
 async def evaluate_kcl(
     kcl_code: str | None = None,
     kcl_path: str | None = None,
@@ -913,7 +928,7 @@ async def evaluate_kcl(
     return response
 
 
-@mcp.tool(annotations=_WRITE)
+@mcp.tool(title="Start a modeling session", annotations=_WRITE)
 async def start_modeling_session() -> str:
     """Open an empty CPU modeling session for subsequent tools.
 
@@ -935,7 +950,7 @@ async def start_modeling_session() -> str:
     return await zoo_start_modeling_session()
 
 
-@mcp.tool(annotations=_READ_ONLY)
+@mcp.tool(title="List modeling sessions", annotations=_READ_ONLY)
 async def get_modeling_sessions() -> list[str]:
     """List modeling sessions owned by the current MCP server process.
 
@@ -951,7 +966,7 @@ async def get_modeling_sessions() -> list[str]:
     return zoo_get_modeling_sessions()
 
 
-@mcp.tool(annotations=_WRITE)
+@mcp.tool(title="Import CAD into a modeling session", annotations=_WRITE)
 async def import_cad_file(session_id: str, input_file: str) -> str:
     """Import a CAD file into an existing modeling session.
 
@@ -967,7 +982,7 @@ async def import_cad_file(session_id: str, input_file: str) -> str:
     return await zoo_import_cad_file(session_id=session_id, input_file=input_file)
 
 
-@mcp.tool(annotations=_DESTRUCTIVE_WRITE)
+@mcp.tool(title="Stop a modeling session", annotations=_DESTRUCTIVE_WRITE)
 async def stop_modeling_session(session_id: str) -> None:
     """Close a persistent modeling websocket session.
 
@@ -985,7 +1000,7 @@ async def stop_modeling_session(session_id: str) -> None:
     await zoo_stop_modeling_session(session_id)
 
 
-@mcp.tool(annotations=_DESTRUCTIVE_WRITE)
+@mcp.tool(title="Format KCL", annotations=_DESTRUCTIVE_WRITE)
 async def format_kcl(
     kcl_code: str | None = None,
     kcl_path: str | None = None,
@@ -1012,7 +1027,7 @@ async def format_kcl(
         return f"There was an error formatting the KCL: {e}"
 
 
-@mcp.tool(annotations=_WRITE)
+@mcp.tool(title="Check sketch constraints", annotations=_WRITE)
 async def get_sketch_constraint_status(
     kcl_code: str | None = None,
     kcl_path: str | None = None,
@@ -1045,7 +1060,7 @@ async def get_sketch_constraint_status(
         return f"Failed to get sketch constraint status: {e}"
 
 
-@mcp.tool(annotations=_DESTRUCTIVE_WRITE)
+@mcp.tool(title="Render a sketch", annotations=_DESTRUCTIVE_WRITE)
 async def visualize_sketch(
     sketch_name: str,
     kcl_code: str | None = None,
@@ -1093,7 +1108,7 @@ async def visualize_sketch(
         return f"There was an error visualizing the sketch: {e}"
 
 
-@mcp.tool(annotations=_READ_ONLY)
+@mcp.tool(title="Inspect a face", annotations=_READ_ONLY)
 async def get_face_info(
     face_id: str,
     session_id: str,
@@ -1115,7 +1130,7 @@ async def get_face_info(
     return await zoo_face_info(face_id=Uuid(face_id), session_id=session_id)
 
 
-@mcp.tool(annotations=_READ_ONLY)
+@mcp.tool(title="Measure distance between entities", annotations=_READ_ONLY)
 async def entity_distance(
     entity_id1: str,
     entity_id2: str,
@@ -1154,7 +1169,7 @@ async def entity_distance(
     ).data
 
 
-@mcp.tool(annotations=_WRITE)
+@mcp.tool(title="Set the entity selection filter", annotations=_WRITE)
 async def set_selection_filter(
     entity_types: list[EntityType],
     session_id: str,
@@ -1180,7 +1195,7 @@ async def set_selection_filter(
     ).data
 
 
-@mcp.tool(annotations=_WRITE)
+@mcp.tool(title="Select model entities", annotations=_WRITE)
 async def select_entities(
     entity_ids: list[str],
     session_id: str,
@@ -1223,7 +1238,7 @@ async def select_entities(
     ).data
 
 
-@mcp.tool(annotations=_WRITE)
+@mcp.tool(title="Center the camera on the selection", annotations=_WRITE)
 async def center_camera_on_selection(
     session_id: str,
     move_vantage: bool = True,
@@ -1265,7 +1280,7 @@ async def center_camera_on_selection(
     ).data
 
 
-@mcp.tool(annotations=_WRITE)
+@mcp.tool(title="Highlight model entities", annotations=_WRITE)
 async def highlight_set_entities(
     entity_ids: list[str],
     session_id: str,
@@ -1307,7 +1322,7 @@ async def highlight_set_entities(
     ).data
 
 
-@mcp.tool(annotations=_READ_ONLY)
+@mcp.tool(title="Get curve endpoints", annotations=_READ_ONLY)
 async def curve_get_end_points(
     curve_id: str,
     session_id: str,
@@ -1332,7 +1347,7 @@ async def curve_get_end_points(
     ).data
 
 
-@mcp.tool(annotations=_READ_ONLY)
+@mcp.tool(title="Evaluate a point on a path", annotations=_READ_ONLY)
 async def engine_util_evaluate_path(
     path_json: str,
     t: float,
@@ -1395,7 +1410,7 @@ async def engine_util_evaluate_path(
     ).data
 
 
-@mcp.tool(annotations=_READ_ONLY)
+@mcp.tool(title="Identify a curve type", annotations=_READ_ONLY)
 async def curve_get_type(
     curve_id: str,
     session_id: str,
@@ -1420,7 +1435,7 @@ async def curve_get_type(
     ).data
 
 
-@mcp.tool(annotations=_READ_ONLY)
+@mcp.tool(title="Measure an edge", annotations=_READ_ONLY)
 async def edge_get_length(
     edge_id: str,
     session_id: str,
@@ -1445,7 +1460,7 @@ async def edge_get_length(
     ).data
 
 
-@mcp.tool(annotations=_READ_ONLY)
+@mcp.tool(title="List child entity IDs", annotations=_READ_ONLY)
 async def entity_get_all_child_uuids(
     entity_id: str,
     session_id: str,
@@ -1470,7 +1485,7 @@ async def entity_get_all_child_uuids(
     ).data
 
 
-@mcp.tool(annotations=_READ_ONLY)
+@mcp.tool(title="Get an entity’s index within its parent", annotations=_READ_ONLY)
 async def entity_get_index(
     entity_id: str,
     session_id: str,
@@ -1495,7 +1510,7 @@ async def entity_get_index(
     ).data
 
 
-@mcp.tool(annotations=_READ_ONLY)
+@mcp.tool(title="Get the parent entity ID", annotations=_READ_ONLY)
 async def entity_get_parent_id(
     entity_id: str,
     session_id: str,
@@ -1520,7 +1535,7 @@ async def entity_get_parent_id(
     ).data
 
 
-@mcp.tool(annotations=_READ_ONLY)
+@mcp.tool(title="Get sketch path IDs", annotations=_READ_ONLY)
 async def entity_get_sketch_paths(
     entity_id: str,
     session_id: str,
@@ -1619,7 +1634,7 @@ def _resolve_camera_views(
     return [_resolve_camera_view(view) for view in requested]
 
 
-@mcp.tool(annotations=_DESTRUCTIVE_WRITE)
+@mcp.tool(title="Render a model snapshot", annotations=_DESTRUCTIVE_WRITE)
 async def snapshot(
     session_id: str,
     camera_view: str
@@ -1720,7 +1735,7 @@ async def snapshot(
     return encode_image(image)
 
 
-@mcp.tool(annotations=_DESTRUCTIVE_WRITE)
+@mcp.tool(title="Lint and fix KCL", annotations=_DESTRUCTIVE_WRITE)
 async def lint_and_fix_kcl(
     kcl_code: str | None = None,
     kcl_path: str | None = None,
@@ -1748,7 +1763,7 @@ async def lint_and_fix_kcl(
         return f"There was an error linting and fixing the KCL: {e}", []
 
 
-@mcp.tool(annotations=_READ_ONLY)
+@mcp.tool(title="Check KCL with mock execution", annotations=_READ_ONLY)
 async def mock_execute_kcl(
     kcl_code: str | None = None,
     kcl_path: str | None = None,
@@ -1771,7 +1786,7 @@ async def mock_execute_kcl(
         return False, f"Failed to mock execute KCL code: {e}"
 
 
-@mcp.tool(annotations=_READ_ONLY)
+@mcp.tool(title="List organization datasets", annotations=_READ_ONLY)
 async def list_org_datasets() -> list[dict] | str:
     """List the datasets available to the user's organization.
 
@@ -1796,7 +1811,7 @@ async def list_org_datasets() -> list[dict] | str:
         return f"There was an error listing org datasets: {e}"
 
 
-@mcp.tool(annotations=_READ_ONLY)
+@mcp.tool(title="List organization skills", annotations=_READ_ONLY)
 async def list_org_skills() -> list[dict] | str:
     """List the skills available to the user's organization.
 
@@ -1816,7 +1831,7 @@ async def list_org_skills() -> list[dict] | str:
         return f"There was an error listing org skills: {e}"
 
 
-@mcp.tool(annotations=_READ_ONLY)
+@mcp.tool(title="Search a dataset by meaning", annotations=_READ_ONLY)
 async def search_org_dataset_semantic(
     dataset_id: str,
     query: str,
@@ -1847,7 +1862,7 @@ async def search_org_dataset_semantic(
         return f"There was an error searching dataset {dataset_id}: {e}"
 
 
-@mcp.tool(annotations=_PUBLIC_LOOKUP)
+@mcp.tool(title="List KCL documentation topics", annotations=_PUBLIC_LOOKUP)
 async def list_kcl_docs() -> dict | str:
     """List all available KCL documentation topics organized by category.
 
@@ -1876,7 +1891,7 @@ async def list_kcl_docs() -> dict | str:
         raise ToolError(f"There was an error listing KCL documentation: {e}") from e
 
 
-@mcp.tool(annotations=_PUBLIC_LOOKUP)
+@mcp.tool(title="Search KCL documentation", annotations=_PUBLIC_LOOKUP)
 async def lookup_kcl_docs(
     query: str, max_results: int = 3, max_chars: int = 3000
 ) -> dict[str, object]:
@@ -1897,7 +1912,7 @@ async def lookup_kcl_docs(
         raise ToolError(f"Could not look up KCL documentation: {error}") from error
 
 
-@mcp.tool(annotations=_PUBLIC_LOOKUP)
+@mcp.tool(title="Read a KCL reference page", annotations=_PUBLIC_LOOKUP)
 async def get_kcl_doc(doc_path: str) -> str:
     """Get the full content of a specific KCL documentation file.
 
@@ -1929,7 +1944,7 @@ async def get_kcl_doc(doc_path: str) -> str:
         raise ToolError(f"There was an error retrieving KCL documentation: {e}") from e
 
 
-@mcp.tool(annotations=_PUBLIC_LOOKUP)
+@mcp.tool(title="List public KCL samples", annotations=_PUBLIC_LOOKUP)
 async def list_kcl_samples() -> list[dict] | str:
     """List all available KCL sample projects.
 
@@ -1959,7 +1974,7 @@ async def list_kcl_samples() -> list[dict] | str:
         raise ToolError(f"There was an error listing KCL samples: {e}") from e
 
 
-@mcp.tool(annotations=_PUBLIC_LOOKUP)
+@mcp.tool(title="Search public KCL samples", annotations=_PUBLIC_LOOKUP)
 async def search_kcl_samples(query: str, max_results: int = 5) -> list[dict] | str:
     """Search KCL samples by keyword.
 
@@ -1993,7 +2008,7 @@ async def search_kcl_samples(query: str, max_results: int = 5) -> list[dict] | s
         raise ToolError(f"There was an error searching KCL samples: {e}") from e
 
 
-@mcp.tool(annotations=_PUBLIC_LOOKUP)
+@mcp.tool(title="Read a public KCL sample", annotations=_PUBLIC_LOOKUP)
 async def get_kcl_sample(sample_name: str) -> SampleData | str:
     """Get the full content of a specific KCL sample including all files.
 
@@ -2037,7 +2052,7 @@ async def get_kcl_sample(sample_name: str) -> SampleData | str:
 CloudLimit: TypeAlias = Annotated[int, Field(strict=True, ge=1, le=100)]
 
 
-@mcp.tool(annotations=_READ_ONLY)
+@mcp.tool(title="List cloud libraries", annotations=_READ_ONLY)
 async def list_cloud_libraries(
     limit: CloudLimit = 20, page_token: str | None = None
 ) -> dict:
@@ -2052,7 +2067,7 @@ async def list_cloud_libraries(
         raise ToolError(str(exc)) from exc
 
 
-@mcp.tool(annotations=_READ_ONLY)
+@mcp.tool(title="List cloud projects", annotations=_READ_ONLY)
 async def list_cloud_projects(
     library_id: str | None = None,
     scope: Literal["personal", "organization"] | None = None,
@@ -2073,7 +2088,7 @@ async def list_cloud_projects(
         raise ToolError(str(exc)) from exc
 
 
-@mcp.tool(annotations=_READ_ONLY)
+@mcp.tool(title="Search cloud projects", annotations=_READ_ONLY)
 async def search_cloud_projects(
     query: str, library_id: str | None = None, limit: CloudLimit = 10
 ) -> dict:
@@ -2089,7 +2104,7 @@ async def search_cloud_projects(
         raise ToolError(str(exc)) from exc
 
 
-@mcp.tool(annotations=_DESTRUCTIVE_WRITE)
+@mcp.tool(title="Write a cloud project file", annotations=_DESTRUCTIVE_WRITE)
 async def project_write_file(
     project_id: str,
     path: str,
@@ -2126,7 +2141,7 @@ async def project_write_file(
     ).write_file(path, contents)
 
 
-@mcp.tool(annotations=_WRITE)
+@mcp.tool(title="Create a cloud project directory", annotations=_WRITE)
 async def project_mkdir(
     project_id: str,
     path: str,
@@ -2147,7 +2162,9 @@ async def project_mkdir(
     ).mkdir(path)
 
 
-@mcp.tool(annotations=_DESTRUCTIVE_WRITE)
+@mcp.tool(
+    title="Delete a cloud project file or directory", annotations=_DESTRUCTIVE_WRITE
+)
 async def project_rm(
     project_id: str,
     path: str,
@@ -2169,7 +2186,9 @@ async def project_rm(
     ).rm(path)
 
 
-@mcp.tool(annotations=_DESTRUCTIVE_WRITE)
+@mcp.tool(
+    title="Copy a cloud project file or directory", annotations=_DESTRUCTIVE_WRITE
+)
 async def project_cp(
     project_id: str,
     source: str,
@@ -2193,7 +2212,9 @@ async def project_cp(
     ).cp(source, destination)
 
 
-@mcp.tool(annotations=_DESTRUCTIVE_WRITE)
+@mcp.tool(
+    title="Move a cloud project file or directory", annotations=_DESTRUCTIVE_WRITE
+)
 async def project_mv(
     project_id: str,
     source: str,
@@ -2217,7 +2238,7 @@ async def project_mv(
     ).mv(source, destination)
 
 
-@mcp.tool(annotations=_READ_ONLY)
+@mcp.tool(title="Check cloud project path access", annotations=_READ_ONLY)
 async def project_access(
     project_id: str,
     path: str = ".",
@@ -2231,7 +2252,7 @@ async def project_access(
     return await ProjectFileSystem(project_id, max_project_bytes).access(path)
 
 
-@mcp.tool(annotations=_READ_ONLY)
+@mcp.tool(title="Inspect a cloud project path", annotations=_READ_ONLY)
 async def project_stat(
     project_id: str,
     path: str = ".",
@@ -2248,7 +2269,7 @@ async def project_stat(
     return await ProjectFileSystem(project_id, max_project_bytes).stat(path)
 
 
-@mcp.tool(annotations=_READ_ONLY)
+@mcp.tool(title="List a cloud project directory", annotations=_READ_ONLY)
 async def project_readdir(
     project_id: str,
     path: str = ".",
@@ -2265,7 +2286,7 @@ async def project_readdir(
     return await ProjectFileSystem(project_id, max_project_bytes).readdir(path)
 
 
-@mcp.tool(annotations=_READ_ONLY)
+@mcp.tool(title="Read a cloud project file", annotations=_READ_ONLY)
 async def project_read_file(
     project_id: str,
     path: str,
@@ -2283,6 +2304,20 @@ async def project_read_file(
         project_id, max_project_bytes
     ).read_file(path, encoding="utf-8" if encoding == "utf-8" else None)
     return {**project_file_contents(content), "revision": revision}
+
+
+@mcp.tool(title="Create a cloud project", annotations=_WRITE)
+async def create_cloud_project(
+    title: str, library_id: str | None = None
+) -> CreatedCloudProject:
+    """Create a private Zoo cloud project with a starter main.kcl.
+
+    Supply a nonblank title and, optionally, the UUID of an accessible personal
+    or active-organization library. Omit library_id to create an unassigned
+    personal project. Pass the returned cloud:<uuid> project_id directly to
+    project_read_file, project_write_file, or other project filesystem tools.
+    """
+    return await zoo_create_cloud_project(title, library_id)
 
 
 def _shutdown_on_signal(signum: int, _frame: FrameType | None) -> None:

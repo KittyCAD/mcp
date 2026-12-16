@@ -39,10 +39,14 @@ kcl_samples._fetch_index_from_api = AsyncMock(side_effect=[
 
 
 async def _check_existing_tools(client: Client) -> None:
+    assert client.instructions
+    assert client.instructions == mcp.instructions
     tools = await client.list_tools()
     assert {tool.name for tool in tools.tools} == {
         tool.name for tool in await mcp.list_tools()
     }
+    for tool in tools.tools:
+        assert tool.title and tool.title.strip(), tool.name
     result = await client.call_tool("format_kcl", {"kcl_code": "x=1"})
     assert isinstance(result, CallToolResult)
     assert not result.is_error
