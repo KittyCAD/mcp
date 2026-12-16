@@ -659,6 +659,16 @@ async def _execute_with_retries(
     raise AssertionError("unreachable")
 
 
+FinalPreview: TypeAlias = Callable[[Callable[[int], Awaitable[bytes]]], Awaitable[None]]
+ProgressivePreview: TypeAlias = tuple[
+    int, Callable[[], bool], Callable[[bytes | None, str | None], None]
+]
+
+
+class _PreviewOptions(TypedDict, total=False):
+    progressive_preview: ProgressivePreview
+
+
 async def _open_kcl_session(
     kcl_code: str | None,
     kcl_path: Path | str | None,
@@ -666,10 +676,7 @@ async def _open_kcl_session(
     highlight_edges: bool | None = None,
     video_res_width: int | None = None,
     video_res_height: int | None = None,
-    progressive_preview: tuple[
-        int, Callable[[], bool], Callable[[bytes | None, str | None], None]
-    ]
-    | None = None,
+    progressive_preview: ProgressivePreview | None = None,
 ) -> kcl.KclSession:
     """Execute once and capture connection IDs before any follow-up work.
 
@@ -680,9 +687,10 @@ async def _open_kcl_session(
     session: kcl.KclSession | None = None
     try:
         config = get_client_config()
-        preview_options = (
-            {"progressive_preview": progressive_preview} if progressive_preview else {}
-        )
+        # Published KCL bindings do not yet declare the optional preview argument.
+        preview_options: _PreviewOptions = {}
+        if progressive_preview and hasattr(kcl.KclSession, "preview_export"):
+            preview_options["progressive_preview"] = progressive_preview
         if kcl_code is not None:
             session = await kcl.new_kcl_session_code(
                 kcl_code,
@@ -693,7 +701,7 @@ async def _open_kcl_session(
                 token=config.token,
                 base_url=config.base_url,
                 headers=config.headers,
-                **preview_options,
+                **preview_options,  # ty: ignore[unknown-argument]
             )
         else:
             assert kcl_path is not None
@@ -706,7 +714,7 @@ async def _open_kcl_session(
                 token=config.token,
                 base_url=config.base_url,
                 headers=config.headers,
-                **preview_options,
+                **preview_options,  # ty: ignore[unknown-argument]
             )
         record_api_call_event(
             "kcl",
@@ -1700,7 +1708,6 @@ class KclPhysicalPropertiesRequest:
 
 @dataclass
 class KclExecutionInspection:
-    preview_3dm: bytes | None = field(default=None, repr=False)
     sketch_constraints_status: KclInspectionStatus = "not_run"
     sketch_constraints: dict[str, object] | None = None
     rendered_snapshots_status: KclInspectionStatus = "not_requested"
@@ -2345,11 +2352,8 @@ async def _execute_kcl_with_preflight(
     session_id: str | None,
     *,
     operation: str,
-    claim_final_preview: Callable[[], int | None] | None = None,
-    progressive_preview: tuple[
-        int, Callable[[], bool], Callable[[bytes | None, str | None], None]
-    ]
-    | None = None,
+    final_preview: FinalPreview | None = None,
+    progressive_preview: ProgressivePreview | None = None,
     snapshot_request: KclSnapshotRequest | None = None,
     physical_properties_request: KclPhysicalPropertiesRequest | None = None,
     exports: list[KclExportResult] | None = None,
@@ -2477,14 +2481,10 @@ async def _execute_kcl_with_preflight(
                             await _collect_session_physical_properties(
                                 session, physical_properties_request, inspection
                             )
-                        preview_max_bytes = (
-                            claim_final_preview() if claim_final_preview else None
-                        )
-                        if preview_max_bytes is not None:
+                        preview_export = getattr(session, "preview_export", None)
+                        if final_preview is not None and preview_export is not None:
                             try:
-                                inspection.preview_3dm = await session.preview_export(
-                                    preview_max_bytes
-                                )
+                                await final_preview(preview_export)
                             except Exception:
                                 # A display failure must never retry the underlying execution.
                                 logger.warning("3DM preview unavailable", exc_info=True)
@@ -2599,11 +2599,8 @@ async def zoo_evaluate_kcl(
     kcl_code: str | None = None,
     kcl_path: Path | str | None = None,
     *,
-    claim_final_preview: Callable[[], int | None] | None = None,
-    progressive_preview: tuple[
-        int, Callable[[], bool], Callable[[bytes | None, str | None], None]
-    ]
-    | None = None,
+    final_preview: FinalPreview | None = None,
+    progressive_preview: ProgressivePreview | None = None,
     snapshot_request: KclSnapshotRequest | None = None,
     physical_properties_request: KclPhysicalPropertiesRequest | None = None,
     exports: list[KclExportRequest] | None = None,
@@ -2636,7 +2633,7 @@ async def zoo_evaluate_kcl(
         kcl_path,
         None,
         operation="evaluate_kcl",
-        claim_final_preview=claim_final_preview,
+        final_preview=final_preview,
         progressive_preview=progressive_preview,
         snapshot_request=snapshot_request,
         physical_properties_request=physical_properties_request,
