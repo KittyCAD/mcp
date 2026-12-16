@@ -8,6 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import AsyncMock, MagicMock
+from uuid import UUID, uuid4
 
 import kcl
 import pytest
@@ -221,7 +222,7 @@ async def test_calculate_volume_polls_async_operation(
     cube_stl: str,
     async_kittycad_client: AsyncKittyCAD,
 ):
-    operation_id = "d4154735-9cf8-4bc4-98a4-7c7af077388f"
+    operation_id = UUID("d4154735-9cf8-4bc4-98a4-7c7af077388f")
     monkeypatch.setattr(zoo_mcp.zoo_tools, "FILE_API_CALL_POLL_INTERVAL", 0.0)
     monkeypatch.setattr(
         async_kittycad_client.file,
@@ -274,7 +275,7 @@ async def test_pending_async_file_operation_does_not_starve_other_tools(
     cube_stl: str,
     async_kittycad_client: AsyncKittyCAD,
 ):
-    operation_id = "533575ce-740a-4101-9094-a59a26d377c1"
+    operation_id = UUID("533575ce-740a-4101-9094-a59a26d377c1")
     entered = asyncio.Event()
     release = asyncio.Event()
     monkeypatch.setattr(
@@ -330,7 +331,7 @@ async def test_calculate_volume_surfaces_async_worker_failure(
     cube_stl: str,
     async_kittycad_client: AsyncKittyCAD,
 ):
-    operation_id = "06f632ae-4da3-45fa-ad6e-d24566aba7e3"
+    operation_id = UUID("06f632ae-4da3-45fa-ad6e-d24566aba7e3")
     monkeypatch.setattr(
         async_kittycad_client.file,
         "create_file_volume",
@@ -373,7 +374,7 @@ async def test_calculate_volume_rejects_wrong_async_result_variant(
     cube_stl: str,
     async_kittycad_client: AsyncKittyCAD,
 ):
-    operation_id = "35bf3830-9f6d-49fc-b2d0-bc74a18c1680"
+    operation_id = UUID("35bf3830-9f6d-49fc-b2d0-bc74a18c1680")
     monkeypatch.setattr(
         async_kittycad_client.file,
         "create_file_volume",
@@ -413,7 +414,7 @@ async def test_calculate_volume_bounds_async_polling(
     cube_stl: str,
     async_kittycad_client: AsyncKittyCAD,
 ):
-    operation_id = "d1c29e7e-0f6b-460b-b871-3d976510ff20"
+    operation_id = UUID("d1c29e7e-0f6b-460b-b871-3d976510ff20")
     monkeypatch.setattr(zoo_mcp.zoo_tools, "FILE_API_CALL_TIMEOUT", 0.0)
     monkeypatch.setattr(
         async_kittycad_client.file,
@@ -1683,6 +1684,7 @@ second = makeProfile(10.5mm)
 
 @pytest.mark.asyncio
 async def test_get_face_info(monkeypatch):
+    face_id = uuid4()
     face_info = zoo_mcp.zoo_tools.FaceInfo(
         face_get_position=FaceGetPosition(pos=Point3d(x=1.0, y=2.0, z=3.0)),
         face_get_gradient=FaceGetGradient(
@@ -1698,7 +1700,7 @@ async def test_get_face_info(monkeypatch):
     response = await mcp.call_tool(
         "get_face_info",
         arguments={
-            "face_id": "face-id",
+            "face_id": str(face_id),
             "session_id": "session-id",
         },
     )
@@ -1714,7 +1716,7 @@ async def test_get_face_info(monkeypatch):
         "face_get_center": {"pos": {"x": 0.5, "y": 0.5, "z": 0.0}},
     }
     mock.assert_awaited_once_with(
-        face_id="face-id",
+        face_id=face_id,
         session_id="session-id",
     )
 
@@ -1868,14 +1870,14 @@ async def test_cpu_session_preserves_camera_and_selection(cube_kcl):
         ):
             await mcp.call_tool(name, arguments={"session_id": session_id, **arguments})
 
-        assert await selection_ids() == [face_id]
+        assert await selection_ids() == [UUID(face_id)]
         camera = await camera_settings()
         selected = await tools.zoo_snapshot(session_id=session_id, zoom=False)
         repeated = await tools.zoo_snapshot(session_id=session_id, zoom=False)
         assert selected == repeated, "Repeated snapshots must retain camera framing"
         # CPU snapshots can omit selection overlays. Query the actual scene
         # state instead of using a pixel difference to infer selection retention.
-        assert await selection_ids() == [face_id]
+        assert await selection_ids() == [UUID(face_id)]
         assert await camera_settings() == camera
         for name in ("select_entities", "highlight_set_entities"):
             await mcp.call_tool(
@@ -2442,8 +2444,8 @@ async def test_list_org_datasets_success(
     monkeypatch: pytest.MonkeyPatch, async_kittycad_client: AsyncKittyCAD
 ):
     fake_datasets = [
-        SimpleNamespace(id="uuid-1", name="alpha", description="first dataset"),
-        SimpleNamespace(id="uuid-2", name="beta", description=None),
+        SimpleNamespace(id=uuid4(), name="alpha", description="first dataset"),
+        SimpleNamespace(id=uuid4(), name="beta", description=None),
     ]
     mock = MagicMock(return_value=_async_items(fake_datasets))
     monkeypatch.setattr(
@@ -2455,8 +2457,12 @@ async def test_list_org_datasets_success(
     response = await mcp.call_tool("list_org_datasets", arguments={})
     result = _meta_result(response)
     assert result == [
-        {"id": "uuid-1", "name": "alpha", "description": "first dataset"},
-        {"id": "uuid-2", "name": "beta", "description": None},
+        {
+            "id": str(fake_datasets[0].id),
+            "name": "alpha",
+            "description": "first dataset",
+        },
+        {"id": str(fake_datasets[1].id), "name": "beta", "description": None},
     ]
     # Datasets an org excluded from lookup must be filtered out server-side.
     mock.assert_called_once_with(limit=None, page_token=None, lookup_enabled=True)
@@ -2485,18 +2491,19 @@ async def test_list_org_datasets_empty_when_404(
 async def test_search_org_dataset_semantic_success(
     monkeypatch: pytest.MonkeyPatch, async_kittycad_client: AsyncKittyCAD
 ):
+    dataset_id = uuid4()
     fake_matches = [
         SimpleNamespace(
             chunk_index=0,
             content="first chunk",
-            conversion_id="conv-uuid-1",
+            conversion_id=uuid4(),
             similarity=0.91,
             source_file_path="path/one.kcl",
         ),
         SimpleNamespace(
             chunk_index=2,
             content="second chunk",
-            conversion_id="conv-uuid-2",
+            conversion_id=uuid4(),
             similarity=0.74,
             source_file_path="path/two.kcl",
         ),
@@ -2511,7 +2518,7 @@ async def test_search_org_dataset_semantic_success(
     response = await mcp.call_tool(
         "search_org_dataset_semantic",
         arguments={
-            "dataset_id": "dataset-uuid",
+            "dataset_id": str(dataset_id),
             "query": "find the gear",
             "limit": 5,
         },
@@ -2523,23 +2530,24 @@ async def test_search_org_dataset_semantic_success(
             "content": "first chunk",
             "similarity": 0.91,
             "chunk_index": 0,
-            "conversion_id": "conv-uuid-1",
+            "conversion_id": str(fake_matches[0].conversion_id),
         },
         {
             "source_file_path": "path/two.kcl",
             "content": "second chunk",
             "similarity": 0.74,
             "chunk_index": 2,
-            "conversion_id": "conv-uuid-2",
+            "conversion_id": str(fake_matches[1].conversion_id),
         },
     ]
-    mock.assert_awaited_once_with(id="dataset-uuid", q="find the gear", limit=5)
+    mock.assert_awaited_once_with(id=dataset_id, q="find the gear", limit=5)
 
 
 @pytest.mark.asyncio
 async def test_search_org_dataset_semantic_error(
     monkeypatch: pytest.MonkeyPatch, async_kittycad_client: AsyncKittyCAD
 ):
+    dataset_id = uuid4()
     monkeypatch.setattr(
         async_kittycad_client.orgs,
         "search_org_dataset_semantic",
@@ -2549,13 +2557,13 @@ async def test_search_org_dataset_semantic_error(
     response = await mcp.call_tool(
         "search_org_dataset_semantic",
         arguments={
-            "dataset_id": "dataset-uuid",
+            "dataset_id": str(dataset_id),
             "query": "anything",
         },
     )
     result = _meta_result(response)
     assert isinstance(result, str)
-    assert result.startswith("There was an error searching dataset dataset-uuid")
+    assert result == f"There was an error searching dataset {dataset_id}: boom"
 
 
 @pytest.mark.asyncio

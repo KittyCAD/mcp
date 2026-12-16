@@ -21,7 +21,6 @@ from kittycad import AsyncExecutorAPI, AsyncKittyCAD
 from kittycad.models import (
     ExecutionJobCreateRequest,
     ExecutionLogStream,
-    Uuid,
 )
 from kittycad.models.error import Error as ZooAPIError
 from kittycad.pagination import create_async_page_iterator
@@ -424,7 +423,7 @@ class ExecutionClient:
         )
 
     async def job(self, job_id: UUID) -> ExecutionJob:
-        job = await self._executor.get_execution_job(Uuid(str(job_id)))
+        job = await self._executor.get_execution_job(job_id)
         return ExecutionJob.model_validate(to_jsonable_python(job))
 
     async def list_jobs(
@@ -443,7 +442,7 @@ class ExecutionClient:
 
     async def cancel(self, job_id: UUID) -> ExecutionJob:
         """Request cancellation and return the observed, possibly pending state."""
-        job = await self._executor.cancel_execution_job(Uuid(str(job_id)))
+        job = await self._executor.cancel_execution_job(job_id)
         return ExecutionJob.model_validate(to_jsonable_python(job))
 
     async def wait(self, job: ExecutionJob, seconds: int) -> ExecutionJob:
@@ -463,7 +462,7 @@ class ExecutionClient:
         self, job_id: UUID, page_token: str | None = None
     ) -> ExecutionArtifacts:
         page = await self._executor.list_execution_job_artifacts(
-            Uuid(str(job_id)), limit=25, page_token=page_token
+            job_id, limit=25, page_token=page_token
         )
         return ExecutionArtifacts.model_validate(page, from_attributes=True)
 
@@ -487,7 +486,7 @@ class ExecutionClient:
     ) -> ExecutionLog:
         limit = min(limit, MAX_LOG_PAGE_BYTES)
         result = await self._executor.get_execution_job_logs(
-            Uuid(str(job_id)),
+            job_id,
             stream=ExecutionLogStream(stream),
             offset=offset,
             limit=limit,
@@ -518,7 +517,7 @@ class ExecutionClient:
                 async with (
                     asyncio.timeout(300),
                     self._executor.download_execution_job_artifact(
-                        Uuid(str(job_id)), Uuid(str(artifact.id))
+                        job_id, artifact.id
                     ) as response,
                 ):
                     with path.open("wb") as target:

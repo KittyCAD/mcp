@@ -9,11 +9,17 @@ from typing import Any, cast
 from unittest.mock import AsyncMock, MagicMock
 from uuid import UUID
 
+import bson
 import pytest
 import pytest_asyncio
 from kittycad.models import (
     EntityGetIndex,
+    FaceGetCenter,
+    FaceGetGradient,
+    FaceGetPosition,
+    ImportFiles,
     ModelingCmd,
+    Point3d,
     StepImportTargetRepresentation,
     TakeSnapshot,
     ToggleGraphics,
@@ -64,7 +70,6 @@ from kittycad.models.ok_web_socket_response_data import (
     OptionModelingSessionData,
 )
 from kittycad.models.success_web_socket_response import SuccessWebSocketResponse
-from kittycad.models.uuid import Uuid
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolResult
 from pydantic import ValidationError
@@ -74,6 +79,8 @@ from websockets.exceptions import ConnectionClosedError
 from zoo_mcp import ZooMCPException, zoo_tools
 from zoo_mcp.client_config import ZooClientConfig, use_client_config
 from zoo_mcp.server import mcp
+
+ENTITY_ID = UUID("00000000-0000-4000-8000-000000000001")
 
 
 @pytest_asyncio.fixture(autouse=True)
@@ -215,7 +222,7 @@ async def test_send_modeling_command_returns_matching_typed_response():
     websocket.recv.side_effect = recv
     result = await zoo_tools._send_modeling_command(
         cast(Any, websocket),
-        ModelingCmd(OptionEntityGetIndex(entity_id="entity-id")),
+        ModelingCmd(OptionEntityGetIndex(entity_id=ENTITY_ID)),
         ResponseEntityGetIndex,
         "entity index",
     )
@@ -223,7 +230,7 @@ async def test_send_modeling_command_returns_matching_typed_response():
     assert result == expected_response
     request = _sent_request(websocket)
     assert request.cmd.root.model_dump() == {
-        "entity_id": "entity-id",
+        "entity_id": ENTITY_ID,
         "type": "entity_get_index",
     }
 
@@ -248,7 +255,7 @@ async def test_send_modeling_command_skips_another_commands_failure_frame():
 
     result = await zoo_tools._send_modeling_command(
         cast(Any, websocket),
-        ModelingCmd(OptionEntityGetIndex(entity_id="entity-id")),
+        ModelingCmd(OptionEntityGetIndex(entity_id=ENTITY_ID)),
         ResponseEntityGetIndex,
         "entity index",
     )
@@ -274,7 +281,7 @@ async def test_send_modeling_command_skips_unsolicited_session_frames():
 
     result = await zoo_tools._send_modeling_command(
         cast(Any, websocket),
-        ModelingCmd(OptionEntityGetIndex(entity_id="entity-id")),
+        ModelingCmd(OptionEntityGetIndex(entity_id=ENTITY_ID)),
         ResponseEntityGetIndex,
         "entity index",
     )
@@ -295,7 +302,7 @@ async def test_send_modeling_command_raises_readable_message_for_own_failure():
     with pytest.raises(ZooMCPException) as exc_info:
         await zoo_tools._send_modeling_command(
             cast(Any, websocket),
-            ModelingCmd(OptionEntityGetIndex(entity_id="entity-id")),
+            ModelingCmd(OptionEntityGetIndex(entity_id=ENTITY_ID)),
             ResponseEntityGetIndex,
             "entity index",
         )
@@ -314,7 +321,7 @@ async def test_query_preserves_an_api_error_code_newer_than_the_sdk(monkeypatch)
         request = _sent_request(websocket)
         return json.dumps(
             {
-                "request_id": request.cmd_id,
+                "request_id": str(request.cmd_id),
                 "success": False,
                 "errors": [{"error_code": "new_engine_error", "message": message}],
             }
@@ -328,7 +335,8 @@ async def test_query_preserves_an_api_error_code_newer_than_the_sdk(monkeypatch)
         session_id = await zoo_tools.zoo_start_modeling_session()
         with pytest.raises(ToolError, match=f"new_engine_error: {re.escape(message)}"):
             await mcp.call_tool(
-                "entity_get_index", {"entity_id": "entity-id", "session_id": session_id}
+                "entity_get_index",
+                {"entity_id": str(ENTITY_ID), "session_id": session_id},
             )
 
 
@@ -408,7 +416,7 @@ async def test_modeling_session_starts_empty_then_executes_and_reuses_websocket(
         session_id=session_id,
     )
     result = await zoo_tools.zoo_execute_modeling_command(
-        ModelingCmd(OptionEntityGetIndex(entity_id="entity-id")),
+        ModelingCmd(OptionEntityGetIndex(entity_id=ENTITY_ID)),
         ResponseEntityGetIndex,
         "entity index",
         session_id,
@@ -428,7 +436,7 @@ async def test_modeling_session_starts_empty_then_executes_and_reuses_websocket(
     websocket.close.assert_awaited_once_with()
     with pytest.raises(ZooMCPException, match="Unknown modeling session"):
         await zoo_tools.zoo_execute_modeling_command(
-            ModelingCmd(OptionEntityGetIndex(entity_id="entity-id")),
+            ModelingCmd(OptionEntityGetIndex(entity_id=ENTITY_ID)),
             ResponseEntityGetIndex,
             "entity index",
             session_id,
@@ -693,7 +701,7 @@ async def test_idle_status_bursts_do_not_block_pongs_or_later_commands(
 
             result = await asyncio.wait_for(
                 zoo_tools.zoo_execute_modeling_command(
-                    ModelingCmd(OptionEntityGetIndex(entity_id="entity-id")),
+                    ModelingCmd(OptionEntityGetIndex(entity_id=ENTITY_ID)),
                     ResponseEntityGetIndex,
                     "entity index",
                     session_id,
@@ -798,9 +806,7 @@ async def test_execute_kcl_session_message_states_diagnostics_are_unavailable(
 
 
 @pytest.mark.asyncio
-async def test_exec_kcl_project_uses_a_json_uuid(monkeypatch):
-    # Since kittycad 1.13.1, ModelingCmdId aliases UUID.
-    monkeypatch.setattr(zoo_tools, "ModelingCmdId", UUID)
+async def test_exec_kcl_project_uses_a_json_uuid():
     websocket = AsyncMock()
 
     async def recv() -> str:
@@ -942,9 +948,9 @@ async def test_toggle_graphics_matches_its_response(enabled):
     frames = iter(
         [
             _session_frame(),
-            _failure_frame("stale-command", "unrelated failure"),
+            _failure_frame(UUID(int=0), "unrelated failure"),
             _ok_frame(
-                "stale-command",
+                UUID(int=0),
                 ResponseEntityGetIndex(data=EntityGetIndex(entity_index=1)),
             ),
         ]
@@ -1054,11 +1060,11 @@ async def test_snapshot_retains_cpu_graphics_across_calls(
     # subsequent snapshots; reinitializing it would discard their scene state.
     for command, response in (
         (
-            OptionSelectReplace(entities=["selected-face"]),
+            OptionSelectReplace(entities=[ENTITY_ID]),
             ResponseSelectReplace,
         ),
         (
-            OptionHighlightSetEntities(entities=["selected-face"]),
+            OptionHighlightSetEntities(entities=[ENTITY_ID]),
             ResponseHighlightSetEntities,
         ),
     ):
@@ -1331,9 +1337,35 @@ async def test_snapshot_fits_the_whole_session(
     assert cast(Any, zoom_commands[0]).object_ids == []
 
 
-def test_face_info_uuid_type_is_accepted():
-    """Guard the Uuid alias the tools pass through to the engine."""
-    assert str(Uuid("face-id")) == "face-id"
+@pytest.mark.asyncio
+async def test_face_info_matches_out_of_order_replies_by_uuid(monkeypatch):
+    websocket = AsyncMock()
+    monkeypatch.setattr(
+        zoo_tools, "_modeling_websocket", lambda _: _async_context(websocket)
+    )
+    position = FaceGetPosition(pos=Point3d(x=1, y=2, z=3))
+    gradient = FaceGetGradient(
+        df_du=Point3d(x=1, y=0, z=0),
+        df_dv=Point3d(x=0, y=1, z=0),
+        normal=Point3d(x=0, y=0, z=1),
+    )
+    center = FaceGetCenter(pos=Point3d(x=4, y=5, z=6))
+    responses = {
+        "face_get_position": zoo_tools.ResponseFaceGetPosition(data=position),
+        "face_get_gradient": zoo_tools.ResponseFaceGetGradient(data=gradient),
+        "face_get_center": zoo_tools.ResponseFaceGetCenter(data=center),
+    }
+    frames = []
+
+    async def send(payload):
+        request = json.loads(payload)
+        assert request["cmd"]["object_id"] == str(ENTITY_ID)
+        frames.append(_ok_frame(request["cmd_id"], responses[request["cmd"]["type"]]))
+
+    websocket.send.side_effect = send
+    websocket.recv.side_effect = lambda: frames.pop()
+    result = await zoo_tools.zoo_face_info(ENTITY_ID, "session-id")
+    assert result == zoo_tools.FaceInfo(position, gradient, center)
 
 
 @pytest.mark.asyncio
@@ -1369,7 +1401,7 @@ async def test_unmatched_frames_consume_the_budget_instead_of_resetting_it(
     with pytest.raises(zoo_tools.ZooMCPTimeoutError) as exc_info:
         await zoo_tools._send_modeling_command(
             cast(Any, websocket),
-            ModelingCmd(OptionEntityGetIndex(entity_id="entity-id")),
+            ModelingCmd(OptionEntityGetIndex(entity_id=ENTITY_ID)),
             ResponseEntityGetIndex,
             "entity index",
         )
@@ -1403,7 +1435,7 @@ async def test_command_times_out_when_the_engine_never_answers(
     with pytest.raises(zoo_tools.ZooMCPTimeoutError, match="entity index"):
         await zoo_tools._send_modeling_command(
             cast(Any, websocket),
-            ModelingCmd(OptionEntityGetIndex(entity_id="entity-id")),
+            ModelingCmd(OptionEntityGetIndex(entity_id=ENTITY_ID)),
             ResponseEntityGetIndex,
             "entity index",
         )
@@ -1423,7 +1455,7 @@ async def test_command_send_uses_the_same_deadline_as_its_response():
     with pytest.raises(zoo_tools.ZooMCPTimeoutError, match="entity index"):
         await zoo_tools._send_modeling_command(
             cast(Any, websocket),
-            ModelingCmd(OptionEntityGetIndex(entity_id="entity-id")),
+            ModelingCmd(OptionEntityGetIndex(entity_id=ENTITY_ID)),
             ResponseEntityGetIndex,
             "entity index",
             zoo_tools._Deadline(timeout=0.01),
@@ -1462,7 +1494,7 @@ async def test_timeout_aborts_and_evicts_the_session(
 
     with pytest.raises(zoo_tools.ZooMCPTimeoutError):
         await zoo_tools.zoo_execute_modeling_command(
-            ModelingCmd(OptionEntityGetIndex(entity_id="entity-id")),
+            ModelingCmd(OptionEntityGetIndex(entity_id=ENTITY_ID)),
             ResponseEntityGetIndex,
             "entity index",
             session_id,
@@ -1473,7 +1505,7 @@ async def test_timeout_aborts_and_evicts_the_session(
     assert zoo_tools._modeling_session is None
     with pytest.raises(ZooMCPException, match="Unknown modeling session"):
         await zoo_tools.zoo_execute_modeling_command(
-            ModelingCmd(OptionEntityGetIndex(entity_id="entity-id")),
+            ModelingCmd(OptionEntityGetIndex(entity_id=ENTITY_ID)),
             ResponseEntityGetIndex,
             "entity index",
             session_id,
@@ -1501,7 +1533,7 @@ async def test_cancellation_aborts_and_evicts_the_session(
 
     command = asyncio.create_task(
         zoo_tools.zoo_execute_modeling_command(
-            ModelingCmd(OptionEntityGetIndex(entity_id="entity-id")),
+            ModelingCmd(OptionEntityGetIndex(entity_id=ENTITY_ID)),
             ResponseEntityGetIndex,
             "entity index",
             session_id,
@@ -1532,7 +1564,7 @@ async def test_connection_close_mid_command_reports_a_dead_session(
 
     with pytest.raises(ZooMCPException, match="no longer connected") as exc_info:
         await zoo_tools.zoo_execute_modeling_command(
-            ModelingCmd(OptionEntityGetIndex(entity_id="entity-id")),
+            ModelingCmd(OptionEntityGetIndex(entity_id=ENTITY_ID)),
             ResponseEntityGetIndex,
             "entity index",
             session_id,
@@ -1617,18 +1649,22 @@ async def test_import_logs_safe_metadata_and_outcome(
 ):
     """Enough to correlate a stalled import server-side, and no file contents."""
     step = tmp_path / "part.step"
-    step.write_text("ISO-10303-21; SECRET-CUSTOMER-GEOMETRY")
-    _stub_import_transport(monkeypatch)
-    monkeypatch.setattr(
-        zoo_tools,
-        "_await_modeling_response",
-        AsyncMock(
-            return_value=SimpleNamespace(data=SimpleNamespace(object_id="object-id"))
-        ),
-    )
+    step.write_bytes(b"ISO-10303-21; SECRET-CUSTOMER-GEOMETRY\xff")
+    websocket = _stub_import_transport(monkeypatch)
+
+    async def recv():
+        request = bson.decode(websocket.send.call_args.args[0])
+        assert UUID(request["cmd_id"]).version == 4
+        assert request["cmd"]["files"][0]["data"] == step.read_bytes()
+        return _ok_frame(
+            request["cmd_id"],
+            zoo_tools.ResponseImportFiles(data=ImportFiles(object_id=ENTITY_ID)),
+        )
+
+    websocket.recv.side_effect = recv
 
     with caplog.at_level("INFO", logger="zoo_mcp"):
-        assert await zoo_tools.zoo_import_cad_file("session-id", step) == "object-id"
+        assert await zoo_tools.zoo_import_cad_file("session-id", step) == str(ENTITY_ID)
 
     records = [r.getMessage() for r in caplog.records if "CAD import" in r.getMessage()]
     assert len(records) == 2
@@ -1745,7 +1781,7 @@ async def test_session_metadata_is_captured_in_both_receive_paths(monkeypatch, p
             assert result.path_artifact_graph.exists()
         else:
             await zoo_tools.zoo_execute_modeling_command(
-                ModelingCmd(OptionEntityGetIndex(entity_id="entity-id")),
+                ModelingCmd(OptionEntityGetIndex(entity_id=ENTITY_ID)),
                 ResponseEntityGetIndex,
                 "index",
                 session_id,
@@ -1791,7 +1827,7 @@ async def test_session_failure_retains_handshake_id_before_eviction(
         session_id = await zoo_tools.zoo_start_modeling_session()
         task = asyncio.create_task(
             zoo_tools.zoo_execute_modeling_command(
-                ModelingCmd(OptionEntityGetIndex(entity_id="entity-id")),
+                ModelingCmd(OptionEntityGetIndex(entity_id=ENTITY_ID)),
                 ResponseEntityGetIndex,
                 "index",
                 session_id,

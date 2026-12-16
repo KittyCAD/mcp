@@ -95,7 +95,6 @@ from kittycad.models.ok_modeling_cmd_response import (
 from kittycad.models.ok_modeling_cmd_response import (
     OptionSetSelectionFilter as ResponseSetSelectionFilter,
 )
-from kittycad.models.uuid import Uuid
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolResult, ImageContent, TextContent, ToolAnnotations
@@ -1110,13 +1109,13 @@ async def visualize_sketch(
 
 @mcp.tool(title="Inspect a face", annotations=_READ_ONLY)
 async def get_face_info(
-    face_id: str,
+    face_id: UUID,
     session_id: str,
 ) -> FaceInfo:
     """Get the position, gradient, normal, and center of a face in a modeling session.
 
     Args:
-        face_id (str): Usually a user or LLM-selected face id.
+        face_id: Face UUID, typically obtained from an artifact graph.
         session_id: A modeling session populated by execute_kcl.
 
     Returns:
@@ -1127,13 +1126,13 @@ async def get_face_info(
     """
     logger.info("get_face_info tool called for face_id=%s", face_id)
 
-    return await zoo_face_info(face_id=Uuid(face_id), session_id=session_id)
+    return await zoo_face_info(face_id=face_id, session_id=session_id)
 
 
 @mcp.tool(title="Measure distance between entities", annotations=_READ_ONLY)
 async def entity_distance(
-    entity_id1: str,
-    entity_id2: str,
+    entity_id1: UUID,
+    entity_id2: UUID,
     session_id: str,
     on_axis: GlobalAxis | None = None,
 ) -> EntityGetDistance:
@@ -1153,8 +1152,8 @@ async def entity_distance(
         await _modeling_command(
             ModelingCmd(
                 OptionEntityGetDistance(
-                    entity_id1=Uuid(entity_id1),
-                    entity_id2=Uuid(entity_id2),
+                    entity_id1=entity_id1,
+                    entity_id2=entity_id2,
                     distance_type=DistanceType(
                         OptionOnAxis(axis=on_axis)
                         if on_axis is not None
@@ -1197,7 +1196,7 @@ async def set_selection_filter(
 
 @mcp.tool(title="Select model entities", annotations=_WRITE)
 async def select_entities(
-    entity_ids: list[str],
+    entity_ids: list[UUID],
     session_id: str,
 ) -> SelectReplace:
     """Replace the "selection set" with the given entities.
@@ -1282,7 +1281,7 @@ async def center_camera_on_selection(
 
 @mcp.tool(title="Highlight model entities", annotations=_WRITE)
 async def highlight_set_entities(
-    entity_ids: list[str],
+    entity_ids: list[UUID],
     session_id: str,
 ) -> HighlightSetEntities:
     """Replace the currently highlighted entities. Does NOT modify the "selection set".
@@ -1324,7 +1323,7 @@ async def highlight_set_entities(
 
 @mcp.tool(title="Get curve endpoints", annotations=_READ_ONLY)
 async def curve_get_end_points(
-    curve_id: str,
+    curve_id: UUID,
     session_id: str,
 ) -> CurveGetEndPoints:
     """Get the start and end points of a curve entity.
@@ -1339,7 +1338,7 @@ async def curve_get_end_points(
     logger.info("curve_get_end_points tool called")
     return (
         await _modeling_command(
-            ModelingCmd(OptionCurveGetEndPoints(curve_id=Uuid(curve_id))),
+            ModelingCmd(OptionCurveGetEndPoints(curve_id=curve_id)),
             ResponseCurveGetEndPoints,
             "curve endpoints",
             session_id,
@@ -1412,7 +1411,7 @@ async def engine_util_evaluate_path(
 
 @mcp.tool(title="Identify a curve type", annotations=_READ_ONLY)
 async def curve_get_type(
-    curve_id: str,
+    curve_id: UUID,
     session_id: str,
 ) -> CurveGetType:
     """Get whether a curve is a line, arc, or NURBS curve.
@@ -1427,7 +1426,7 @@ async def curve_get_type(
     logger.info("curve_get_type tool called")
     return (
         await _modeling_command(
-            ModelingCmd(OptionCurveGetType(curve_id=Uuid(curve_id))),
+            ModelingCmd(OptionCurveGetType(curve_id=curve_id)),
             ResponseCurveGetType,
             "curve type",
             session_id,
@@ -1437,7 +1436,7 @@ async def curve_get_type(
 
 @mcp.tool(title="Measure an edge", annotations=_READ_ONLY)
 async def edge_get_length(
-    edge_id: str,
+    edge_id: UUID,
     session_id: str,
 ) -> EdgeGetLength:
     """Get the length of an edge entity in the current scene units.
@@ -1452,7 +1451,7 @@ async def edge_get_length(
     logger.info("edge_get_length tool called")
     return (
         await _modeling_command(
-            ModelingCmd(OptionEdgeGetLength(edge_id=Uuid(edge_id))),
+            ModelingCmd(OptionEdgeGetLength(edge_id=edge_id)),
             ResponseEdgeGetLength,
             "edge length",
             session_id,
@@ -1462,7 +1461,7 @@ async def edge_get_length(
 
 @mcp.tool(title="List child entity IDs", annotations=_READ_ONLY)
 async def entity_get_all_child_uuids(
-    entity_id: str,
+    entity_id: UUID,
     session_id: str,
 ) -> EntityGetAllChildUuids:
     """Get all child UUIDs belonging to an entity.
@@ -1477,7 +1476,7 @@ async def entity_get_all_child_uuids(
     logger.info("entity_get_all_child_uuids tool called")
     return (
         await _modeling_command(
-            ModelingCmd(OptionEntityGetAllChildUuids(entity_id=Uuid(entity_id))),
+            ModelingCmd(OptionEntityGetAllChildUuids(entity_id=entity_id)),
             ResponseEntityGetAllChildUuids,
             "entity child IDs",
             session_id,
@@ -1487,7 +1486,7 @@ async def entity_get_all_child_uuids(
 
 @mcp.tool(title="Get an entity’s index within its parent", annotations=_READ_ONLY)
 async def entity_get_index(
-    entity_id: str,
+    entity_id: UUID,
     session_id: str,
 ) -> EntityGetIndex:
     """Get an entity's index within its parent.
@@ -1502,7 +1501,7 @@ async def entity_get_index(
     logger.info("entity_get_index tool called")
     return (
         await _modeling_command(
-            ModelingCmd(OptionEntityGetIndex(entity_id=Uuid(entity_id))),
+            ModelingCmd(OptionEntityGetIndex(entity_id=entity_id)),
             ResponseEntityGetIndex,
             "entity index",
             session_id,
@@ -1512,7 +1511,7 @@ async def entity_get_index(
 
 @mcp.tool(title="Get the parent entity ID", annotations=_READ_ONLY)
 async def entity_get_parent_id(
-    entity_id: str,
+    entity_id: UUID,
     session_id: str,
 ) -> EntityGetParentId:
     """Get the UUID of an entity's parent.
@@ -1527,7 +1526,7 @@ async def entity_get_parent_id(
     logger.info("entity_get_parent_id tool called")
     return (
         await _modeling_command(
-            ModelingCmd(OptionEntityGetParentId(entity_id=Uuid(entity_id))),
+            ModelingCmd(OptionEntityGetParentId(entity_id=entity_id)),
             ResponseEntityGetParentId,
             "entity parent ID",
             session_id,
@@ -1537,7 +1536,7 @@ async def entity_get_parent_id(
 
 @mcp.tool(title="Get sketch path IDs", annotations=_READ_ONLY)
 async def entity_get_sketch_paths(
-    entity_id: str,
+    entity_id: UUID,
     session_id: str,
 ) -> EntityGetSketchPaths:
     """Get the sketch path UUIDs belonging to an entity.
@@ -1552,7 +1551,7 @@ async def entity_get_sketch_paths(
     logger.info("entity_get_sketch_paths tool called")
     return (
         await _modeling_command(
-            ModelingCmd(OptionEntityGetSketchPaths(entity_id=Uuid(entity_id))),
+            ModelingCmd(OptionEntityGetSketchPaths(entity_id=entity_id)),
             ResponseEntityGetSketchPaths,
             "entity sketch paths",
             session_id,
@@ -1833,7 +1832,7 @@ async def list_org_skills() -> list[dict] | str:
 
 @mcp.tool(title="Search a dataset by meaning", annotations=_READ_ONLY)
 async def search_org_dataset_semantic(
-    dataset_id: str,
+    dataset_id: UUID,
     query: str,
     limit: int | None = None,
 ) -> list[dict] | str:
@@ -1843,7 +1842,7 @@ async def search_org_dataset_semantic(
     chunk matches ranked by cosine similarity.
 
     Args:
-        dataset_id (str): The UUID of the dataset to search (from `list_org_datasets`).
+        dataset_id: The UUID of the dataset to search (from `list_org_datasets`).
         query (str): The natural-language query to embed and search with.
         limit (int | None): Optional max number of matches to return.
 
