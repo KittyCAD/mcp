@@ -25,9 +25,14 @@ from zoo_mcp.server import mcp, project_stat, project_write_file
 from zoo_mcp.zoo_tools import ProjectFileSystem
 
 PROJECT_ID = "cloud:00000000-0000-4000-8000-000000000001"
+CATEGORY_ID = "00000000-0000-4000-8000-000000000002"
 CLOUD_STAMP = (
     '\n[cloud."example.test"]\nproject_id = "' + PROJECT_ID[6:] + '"\n'
 ).encode()
+
+
+def revision_id(number: int) -> str:
+    return str(uuid5(NAMESPACE_URL, f"revision/{number}"))
 
 
 def project_zip(entries):
@@ -83,18 +88,18 @@ class ProjectAPI:
         return str(uuid5(NAMESPACE_URL, f"{self.revision}/{path}"))
 
     def metadata(self):
-        self.versions[str(self.revision)] = {
+        self.versions[revision_id(self.revision)] = {
             self.file_id(path): (path, data) for path, data in self.files.items()
         }
         return {
             "id": PROJECT_ID[6:],
-            "revision": str(self.revision),
-            "metadata_revision": str(self.revision),
+            "revision": revision_id(self.revision),
+            "metadata_revision": revision_id(self.revision),
             "created_at": "2026-11-20T00:00:00Z",
             "updated_at": "2026-11-20T00:00:00Z",
             "title": "My project",
             "description": "Keep this description",
-            "category_ids": ["category"],
+            "category_ids": [CATEGORY_ID],
             "publication_status": "published",
             "publication": {"has_unpublished_changes": False},
             "preview_status": "pending",
@@ -169,11 +174,11 @@ class ProjectAPI:
             self.files["concurrent.txt"] = b"preserve concurrent edit"
             self.revision += 1
             return httpx.Response(409)
-        if body["expected_revision"] != str(self.revision):
+        if body["expected_revision"] != revision_id(self.revision):
             return httpx.Response(409)
         assert body["title"] == "My project"
         assert body["description"] == "Keep this description"
-        assert body["category_ids"] == ["category"]
+        assert body["category_ids"] == [CATEGORY_ID]
         assert set(body["deleted_paths"]) == set(self.files) - set(files) - {
             "thumbnail.png"
         }
@@ -323,7 +328,7 @@ async def test_create_cloud_project_uploads_starter_and_returns_filesystem_id(
     assert json.loads(read.content[0].text) == {
         "contents": remote.files["main.kcl"].decode(),
         "encoding": "utf-8",
-        "revision": str(remote.revision),
+        "revision": revision_id(remote.revision),
     }
 
 
@@ -368,6 +373,11 @@ async def test_create_cloud_project_requires_credentials(monkeypatch):
         ),
         (503, {}, "503.*before retrying"),
         (201, {"content": b"invalid JSON"}, "unreadable response.*before retrying"),
+        (
+            201,
+            {"json": {**ProjectAPI().metadata(), "id": "bad-id"}},
+            "unreadable response.*before retrying",
+        ),
         (201, {}, "empty response.*before retrying"),
     ],
 )
@@ -522,7 +532,7 @@ async def test_conflict_reapplies_without_losing_unrelated_edit(api):
     assert len(api.uploads) == 2
     assert api.files["concurrent.txt"] == b"preserve concurrent edit"
     assert api.files["parts/a.bin"] == b"latest requested write"
-    assert api.uploads[1][0]["expected_revision"] == "2"
+    assert api.uploads[1][0]["expected_revision"] == revision_id(2)
     assert result == {
         **api.metadata(),
         "path": "parts/a.bin",
@@ -592,6 +602,15 @@ async def test_mcp_upload_timeout_surfaces_as_tool_error(api):
 
 
 @pytest.mark.asyncio
+async def test_invalid_revision_prevents_download(api, monkeypatch):
+    metadata = {**api.metadata(), "revision": "bad-revision"}
+    monkeypatch.setattr(api, "metadata", lambda: metadata)
+    with pytest.raises(ZooMCPException, match="invalid revision UUID"):
+        await ProjectFileSystem(PROJECT_ID).read_file("main.kcl")
+    assert len(api.requests) == 1
+
+
+@pytest.mark.asyncio
 async def test_read_fetches_only_requested_file_from_pinned_revision(api):
     def edit():
         api.files["main.kcl"] = b"// newer revision"
@@ -604,7 +623,7 @@ async def test_read_fetches_only_requested_file_from_pinned_revision(api):
         request for request in api.requests if "/versions/" in request.url.path
     ]
     assert len(downloads) == 1
-    assert downloads[0].url.path.endswith("/versions/1/download")
+    assert downloads[0].url.path.endswith(f"/versions/{revision_id(1)}/download")
     assert downloads[0].url.params["file_ids"] == str(
         uuid5(NAMESPACE_URL, "1/main.kcl")
     )
@@ -780,7 +799,7 @@ async def test_slow_file_download_allows_metadata_queries(
         assert (await fs.read_file("parts/a.bin"))[0] == b"\xff\x00"
         assert not task.done()
         release.set()
-        assert await task == (b"// main", "1")
+        assert await task == (b"// main", revision_id(1))
     finally:
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
@@ -1293,7 +1312,7 @@ async def test_manifest_write_result_stays_on_acknowledged_revision(
         "project.toml", "[settings]\n"
     )
     assert result["contents"].encode() == b"[settings]\n" + CLOUD_STAMP
-    assert result["revision"] == "2"
+    assert result["revision"] == revision_id(2)
     assert api.revision == 3
 
 
@@ -1349,12 +1368,14 @@ async def test_unexpected_value_error_is_not_reclassified(api, monkeypatch):
 @pytest.mark.asyncio
 async def test_manifest_read_failure_reports_successful_upload(api, project_transport):
     def handle(request):
-        if "/versions/2/" in request.url.path:
+        if f"/versions/{revision_id(2)}/" in request.url.path:
             return httpx.Response(503)
         return api.handle(request)
 
     project_transport(handle)
-    with pytest.raises(ZooMCPException, match="upload succeeded at revision 2"):
+    with pytest.raises(
+        ZooMCPException, match=f"upload succeeded at revision {revision_id(2)}"
+    ):
         await ProjectFileSystem(PROJECT_ID).write_file(
             "project.toml", "[settings]\n# changed\n"
         )
@@ -1741,8 +1762,8 @@ async def test_shared_filesystem_returns_each_reads_own_revision(
         release.set()
         contents, revision = await reading
         assert contents == b"// main"
-        assert revision == "1"
-        assert latest["revision"] == "2"
+        assert revision == revision_id(1)
+        assert latest["revision"] == revision_id(2)
         with pytest.raises(ZooMCPException, match="changed"):
             await project_write_file(
                 PROJECT_ID, "main.kcl", "// stale edit", expected_revision=revision
@@ -1760,11 +1781,11 @@ async def test_read_returns_the_revision_the_agent_can_use_for_its_write(api):
 
     result = await project_read_file(PROJECT_ID, "main.kcl")
     assert result["contents"] == "// main"
-    assert result["revision"] == "1"
+    assert result["revision"] == revision_id(1)
     saved = await project_write_file(
         PROJECT_ID, "main.kcl", "// edited", expected_revision=result["revision"]
     )
-    assert saved["revision"] == "2"
+    assert saved["revision"] == revision_id(2)
     assert api.files["main.kcl"] == b"// edited"
 
 
@@ -1794,7 +1815,9 @@ async def test_observed_revision_rejects_changes_without_reapplying_the_write(
         api.files["main.kcl"] = b"// user edit"
         api.revision += 1
     with pytest.raises(ZooMCPException, match="changed"):
-        await getattr(server, tool)(PROJECT_ID, **arguments, expected_revision="1")
+        await getattr(server, tool)(
+            PROJECT_ID, **arguments, expected_revision=revision_id(1)
+        )
     assert api.files["main.kcl"] == (b"// main" if during_upload else b"// user edit")
     assert len(api.uploads) == (1 if during_upload else 0)
 
@@ -1814,7 +1837,10 @@ async def test_stale_write_reports_conflict_before_downloading_files(
     project_transport(handle)
     with pytest.raises(ZooMCPException, match="Project changed since it was read"):
         await project_write_file(
-            PROJECT_ID, "main.kcl", "// stale replacement", expected_revision="1"
+            PROJECT_ID,
+            "main.kcl",
+            "// stale replacement",
+            expected_revision=revision_id(1),
         )
     assert api.files["main.kcl"] == b"// user edit"
     assert not api.uploads
@@ -1833,7 +1859,7 @@ async def test_read_revision_matches_its_contents_when_the_cloud_changes_during_
     api.download_hook = edit
     result = await project_read_file(PROJECT_ID, "main.kcl")
     assert result["contents"] == "// main"
-    assert result["revision"] == "1"
+    assert result["revision"] == revision_id(1)
     with pytest.raises(ZooMCPException, match="changed"):
         await project_write_file(
             PROJECT_ID,

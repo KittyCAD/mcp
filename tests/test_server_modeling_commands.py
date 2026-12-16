@@ -3,6 +3,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import AsyncMock, MagicMock
+from uuid import UUID
 
 import pytest
 from kittycad.models import (
@@ -43,6 +44,9 @@ from mcp.types import CallToolResult, ImageContent, InputRequiredResult, TextCon
 from zoo_mcp import server
 from zoo_mcp.server import mcp
 from zoo_mcp.zoo_tools import CameraView, KclExecutionStage, ResultZooExecuteKclRemote
+
+ENTITY_ID = "00000000-0000-4000-8000-000000000001"
+OTHER_ENTITY_ID = "00000000-0000-4000-8000-000000000002"
 
 
 def _result(response: CallToolResult | InputRequiredResult) -> Any:
@@ -100,7 +104,7 @@ async def test_get_modeling_sessions_tool(monkeypatch: pytest.MonkeyPatch):
 
 @pytest.mark.asyncio
 async def test_import_cad_file_tool(monkeypatch: pytest.MonkeyPatch):
-    import_cad_file = AsyncMock(return_value="object-id")
+    import_cad_file = AsyncMock(return_value=ENTITY_ID)
     monkeypatch.setattr(server, "zoo_import_cad_file", import_cad_file)
 
     response = await mcp.call_tool(
@@ -108,7 +112,7 @@ async def test_import_cad_file_tool(monkeypatch: pytest.MonkeyPatch):
         arguments={"session_id": "session-id", "input_file": "part.step"},
     )
 
-    assert _result(response) == "object-id"
+    assert _result(response) == ENTITY_ID
     import_cad_file.assert_awaited_once_with(
         session_id="session-id",
         input_file="part.step",
@@ -121,11 +125,11 @@ async def test_import_cad_file_tool(monkeypatch: pytest.MonkeyPatch):
     [
         (
             "entity_distance",
-            {"entity_id1": "entity-1", "entity_id2": "entity-2", "on_axis": "x"},
+            {"entity_id1": ENTITY_ID, "entity_id2": OTHER_ENTITY_ID, "on_axis": "x"},
             OptionEntityGetDistance,
             {
-                "entity_id1": "entity-1",
-                "entity_id2": "entity-2",
+                "entity_id1": ENTITY_ID,
+                "entity_id2": OTHER_ENTITY_ID,
                 "distance_type": {"axis": "x", "type": "on_axis"},
             },
             EntityGetDistance(min_distance=1, max_distance=2),
@@ -134,11 +138,11 @@ async def test_import_cad_file_tool(monkeypatch: pytest.MonkeyPatch):
             # The only command builder with a branch: omitting on_axis must
             # produce a Euclidean distance_type, not an on-axis one.
             "entity_distance",
-            {"entity_id1": "entity-1", "entity_id2": "entity-2"},
+            {"entity_id1": ENTITY_ID, "entity_id2": OTHER_ENTITY_ID},
             OptionEntityGetDistance,
             {
-                "entity_id1": "entity-1",
-                "entity_id2": "entity-2",
+                "entity_id1": ENTITY_ID,
+                "entity_id2": OTHER_ENTITY_ID,
                 "distance_type": {"type": "euclidean"},
             },
             EntityGetDistance(min_distance=0, max_distance=5),
@@ -152,16 +156,16 @@ async def test_import_cad_file_tool(monkeypatch: pytest.MonkeyPatch):
         ),
         (
             "highlight_set_entities",
-            {"entity_ids": ["entity-1", "entity-2"], "session_id": "session-id"},
+            {"entity_ids": [ENTITY_ID, OTHER_ENTITY_ID], "session_id": "session-id"},
             OptionHighlightSetEntities,
-            {"entities": ["entity-1", "entity-2"]},
+            {"entities": [ENTITY_ID, OTHER_ENTITY_ID]},
             HighlightSetEntities(),
         ),
         (
             "select_entities",
-            {"entity_ids": ["entity-1", "entity-2"], "session_id": "session-id"},
+            {"entity_ids": [ENTITY_ID, OTHER_ENTITY_ID], "session_id": "session-id"},
             OptionSelectReplace,
-            {"entities": ["entity-1", "entity-2"]},
+            {"entities": [ENTITY_ID, OTHER_ENTITY_ID]},
             SelectReplace(),
         ),
         (
@@ -180,9 +184,9 @@ async def test_import_cad_file_tool(monkeypatch: pytest.MonkeyPatch):
         ),
         (
             "curve_get_end_points",
-            {"curve_id": "curve-id"},
+            {"curve_id": ENTITY_ID},
             OptionCurveGetEndPoints,
-            {"curve_id": "curve-id"},
+            {"curve_id": ENTITY_ID},
             CurveGetEndPoints(
                 start=Point3d(x=0, y=0, z=0),
                 end=Point3d(x=1, y=2, z=3),
@@ -197,45 +201,45 @@ async def test_import_cad_file_tool(monkeypatch: pytest.MonkeyPatch):
         ),
         (
             "curve_get_type",
-            {"curve_id": "curve-id"},
+            {"curve_id": ENTITY_ID},
             OptionCurveGetType,
-            {"curve_id": "curve-id"},
+            {"curve_id": ENTITY_ID},
             CurveGetType(curve_type="line"),
         ),
         (
             "edge_get_length",
-            {"edge_id": "edge-id"},
+            {"edge_id": ENTITY_ID},
             OptionEdgeGetLength,
-            {"edge_id": "edge-id"},
+            {"edge_id": ENTITY_ID},
             EdgeGetLength(length=12.5),
         ),
         (
             "entity_get_all_child_uuids",
-            {"entity_id": "entity-id"},
+            {"entity_id": ENTITY_ID},
             OptionEntityGetAllChildUuids,
-            {"entity_id": "entity-id"},
-            EntityGetAllChildUuids(entity_ids=["child-id"]),
+            {"entity_id": ENTITY_ID},
+            EntityGetAllChildUuids(entity_ids=[UUID(OTHER_ENTITY_ID)]),
         ),
         (
             "entity_get_index",
-            {"entity_id": "entity-id"},
+            {"entity_id": ENTITY_ID},
             OptionEntityGetIndex,
-            {"entity_id": "entity-id"},
+            {"entity_id": ENTITY_ID},
             EntityGetIndex(entity_index=3),
         ),
         (
             "entity_get_parent_id",
-            {"entity_id": "entity-id"},
+            {"entity_id": ENTITY_ID},
             OptionEntityGetParentId,
-            {"entity_id": "entity-id"},
-            EntityGetParentId(entity_id="parent-id"),
+            {"entity_id": ENTITY_ID},
+            EntityGetParentId(entity_id=UUID(OTHER_ENTITY_ID)),
         ),
         (
             "entity_get_sketch_paths",
-            {"entity_id": "entity-id"},
+            {"entity_id": ENTITY_ID},
             OptionEntityGetSketchPaths,
-            {"entity_id": "entity-id"},
-            EntityGetSketchPaths(entity_ids=["path-id"]),
+            {"entity_id": ENTITY_ID},
+            EntityGetSketchPaths(entity_ids=[UUID(OTHER_ENTITY_ID)]),
         ),
     ],
 )
@@ -253,29 +257,31 @@ async def test_modeling_tool_builds_expected_command(
 
     response = await mcp.call_tool(tool_name, arguments=arguments)
 
-    assert _structured_result(response) == cast(Any, response_data).model_dump()
+    assert _structured_result(response) == cast(Any, response_data).model_dump(
+        mode="json"
+    )
     command = cast(ModelingCmd, mock.call_args.args[0])
     assert isinstance(command.root, request_type)
-    assert command.root.model_dump(exclude={"type"}) == request_fields
+    assert command.root.model_dump(mode="json", exclude={"type"}) == request_fields
     assert mock.call_args.args[3] == "session-id"
 
 
 @pytest.mark.asyncio
 async def test_scene_tools_require_a_session():
     for tool_name, arguments in (
-        ("get_face_info", {"face_id": "face-id"}),
-        ("entity_distance", {"entity_id1": "a", "entity_id2": "b"}),
-        ("curve_get_end_points", {"curve_id": "curve-id"}),
+        ("get_face_info", {"face_id": ENTITY_ID}),
+        ("entity_distance", {"entity_id1": ENTITY_ID, "entity_id2": OTHER_ENTITY_ID}),
+        ("curve_get_end_points", {"curve_id": ENTITY_ID}),
         ("engine_util_evaluate_path", {"path_json": "{}", "t": 0.5}),
-        ("curve_get_type", {"curve_id": "curve-id"}),
-        ("edge_get_length", {"edge_id": "edge-id"}),
-        ("entity_get_all_child_uuids", {"entity_id": "entity-id"}),
-        ("entity_get_index", {"entity_id": "entity-id"}),
-        ("entity_get_parent_id", {"entity_id": "entity-id"}),
-        ("entity_get_sketch_paths", {"entity_id": "entity-id"}),
+        ("curve_get_type", {"curve_id": ENTITY_ID}),
+        ("edge_get_length", {"edge_id": ENTITY_ID}),
+        ("entity_get_all_child_uuids", {"entity_id": ENTITY_ID}),
+        ("entity_get_index", {"entity_id": ENTITY_ID}),
+        ("entity_get_parent_id", {"entity_id": ENTITY_ID}),
+        ("entity_get_sketch_paths", {"entity_id": ENTITY_ID}),
         ("set_selection_filter", {"entity_types": ["face"]}),
-        ("select_entities", {"entity_ids": ["entity-1"]}),
-        ("highlight_set_entities", {"entity_ids": ["entity-1"]}),
+        ("select_entities", {"entity_ids": [ENTITY_ID]}),
+        ("highlight_set_entities", {"entity_ids": [ENTITY_ID]}),
         ("center_camera_on_selection", {}),
         ("snapshot", {}),
     ):
@@ -337,9 +343,27 @@ async def test_query_tool_forwards_session(monkeypatch: pytest.MonkeyPatch):
 
     await mcp.call_tool(
         "entity_get_index",
-        arguments={"entity_id": "entity-id", "session_id": "session-id"},
+        arguments={"entity_id": ENTITY_ID, "session_id": "session-id"},
     )
     assert mock.call_args.args[3] == "session-id"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("tool_name", "arguments"),
+    [
+        ("entity_get_index", {"entity_id": "invalid"}),
+        ("select_entities", {"entity_ids": [ENTITY_ID, "invalid"]}),
+    ],
+)
+async def test_invalid_entity_ids_are_rejected_before_sending(
+    monkeypatch, tool_name, arguments
+):
+    send = AsyncMock()
+    monkeypatch.setattr(server, "zoo_execute_modeling_command", send)
+    with pytest.raises(ToolError, match="UUID"):
+        await mcp.call_tool(tool_name, {**arguments, "session_id": "session-id"})
+    send.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -355,7 +379,7 @@ async def test_modeling_tool_returns_error(monkeypatch: pytest.MonkeyPatch):
     ) as error:
         await mcp.call_tool(
             "entity_get_index",
-            arguments={"entity_id": "entity-id", "session_id": "session-id"},
+            arguments={"entity_id": ENTITY_ID, "session_id": "session-id"},
         )
     assert isinstance(error.value.__cause__, RuntimeError)
 
@@ -374,7 +398,7 @@ async def test_modeling_tool_returns_error(monkeypatch: pytest.MonkeyPatch):
         (
             "entity_get_index",
             "zoo_execute_modeling_command",
-            {"entity_id": "entity-id", "session_id": "session-id"},
+            {"entity_id": ENTITY_ID, "session_id": "session-id"},
         ),
     ],
 )
@@ -723,7 +747,7 @@ async def test_a_stalled_modeling_call_does_not_starve_other_tools(
     async def blocking_import(session_id: str, input_file: str) -> str:
         entered.set()
         await release.wait()
-        return "object-id"
+        return ENTITY_ID
 
     monkeypatch.setattr(server, "zoo_import_cad_file", blocking_import)
     monkeypatch.setattr(server, "zoo_get_modeling_sessions", lambda: ["session-id"])
@@ -743,7 +767,7 @@ async def test_a_stalled_modeling_call_does_not_starve_other_tools(
     # And the stalled call is a real task, so it is cancellable from the loop.
     assert not stalled.done()
     release.set()
-    assert _result(await stalled) == "object-id"
+    assert _result(await stalled) == ENTITY_ID
 
 
 @pytest.mark.asyncio
@@ -756,7 +780,7 @@ async def test_a_stalled_modeling_call_can_be_cancelled(
     async def blocking_import(session_id: str, input_file: str) -> str:
         entered.set()
         await release.wait()
-        return "object-id"
+        return ENTITY_ID
 
     monkeypatch.setattr(server, "zoo_import_cad_file", blocking_import)
 

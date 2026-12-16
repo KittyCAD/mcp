@@ -72,7 +72,6 @@ from kittycad.models import (
     ImportFile,
     InputFormat3d,
     ModelingCmd,
-    ModelingCmdId,
     Point2d,
     Point3d,
     PostEffectType,
@@ -153,7 +152,6 @@ from kittycad.models.ok_modeling_cmd_response import (
 )
 from kittycad.models.ok_web_socket_response_data import OptionModeling
 from kittycad.models.success_web_socket_response import SuccessWebSocketResponse
-from kittycad.models.uuid import Uuid
 from kittycad.models.web_socket_request import OptionModelingCmdReq
 from websockets.asyncio.client import ClientConnection, connect
 from websockets.exceptions import WebSocketException
@@ -301,7 +299,7 @@ async def _resolve_file_api_call(
         )
         try:
             async with asyncio.timeout(remaining):
-                polled = await client.api_calls.get_async_operation(id=str(current.id))
+                polled = await client.api_calls.get_async_operation(id=current.id)
         except TimeoutError as error:
             raise ZooMCPTimeoutError(
                 f"Timed out waiting for {operation_name} operation {current.id}"
@@ -1158,7 +1156,7 @@ async def zoo_import_cad_file(session_id: str, input_file: Path | str) -> str:
     if input_format is None:
         raise ZooMCPException(f"'{input_ext}' files cannot be imported")
 
-    command_id = ModelingCmdId(uuid4())
+    command_id = uuid4()
     # Extension and byte size only; the file contents are customer data.
     file_size = input_file.stat().st_size
     deadline = _Deadline()
@@ -1191,10 +1189,13 @@ async def zoo_import_cad_file(session_id: str, input_file: Path | str) -> str:
                 cmd_id=command_id,
             )
         )
+        # BSON carries the file as raw bytes and the command ID as a string.
+        payload = request.model_dump(exclude_none=True)
+        payload["cmd_id"] = str(command_id)
         try:
             await _send_modeling_frame(
                 ws,
-                bson.encode(request.model_dump(exclude_none=True)),
+                bson.encode(payload),
                 deadline,
                 "CAD file import",
             )
@@ -1214,7 +1215,7 @@ async def zoo_import_cad_file(session_id: str, input_file: Path | str) -> str:
             raise
 
         log_stage("finished", "imported")
-        return response.data.object_id
+        return str(response.data.object_id)
 
 
 @api_operation
@@ -3120,7 +3121,7 @@ async def _exec_kcl_project(
     files: list[dict[str, str | list[int]]],
 ) -> Path:
     """Execute a KCL project through the server-side websocket protocol."""
-    request_id = ModelingCmdId(uuid4())
+    request_id = str(uuid4())
     request = {
         "type": "exec_kcl_project",
         "request_id": request_id,
@@ -3628,13 +3629,13 @@ async def _execute_resolved_kcl_project(
 
 @api_operation
 async def zoo_face_info(
-    face_id: Uuid,
+    face_id: UUID,
     session_id: str,
 ) -> FaceInfo:
     async with _modeling_websocket(session_id) as ws:
         # One budget covers all three requests and replies.
         deadline = _Deadline()
-        cmd_id_face_get_position = ModelingCmdId(uuid4())
+        cmd_id_face_get_position = uuid4()
         await _send_modeling_frame(
             ws,
             WebSocketRequest(
@@ -3652,7 +3653,7 @@ async def zoo_face_info(
             "face info",
         )
 
-        cmd_id_face_get_gradient = ModelingCmdId(uuid4())
+        cmd_id_face_get_gradient = uuid4()
         await _send_modeling_frame(
             ws,
             WebSocketRequest(
@@ -3670,7 +3671,7 @@ async def zoo_face_info(
             "face info",
         )
 
-        cmd_id_face_get_center = ModelingCmdId(uuid4())
+        cmd_id_face_get_center = uuid4()
         await _send_modeling_frame(
             ws,
             WebSocketRequest(
@@ -3798,18 +3799,20 @@ async def _recv_modeling_frame(
     ws: ClientConnection,
     deadline: _Deadline,
     description: str,
-    command_ids: Collection[ModelingCmdId],
+    command_ids: Collection[UUID],
 ) -> SuccessWebSocketResponse:
+    # Filter raw JSON frames before the SDK parses request_id into a UUID.
+    request_ids = tuple(str(command_id) for command_id in command_ids)
     while True:
         raw_response, response = await _recv_modeling_raw_frame(
             ws, deadline, description
         )
         if isinstance(response, dict):
-            if _skip_unrelated_modeling_failure(response, command_ids):
+            if _skip_unrelated_modeling_failure(response, request_ids):
                 continue
             if (
                 response.get("success") is True
-                and response.get("request_id") not in command_ids
+                and response.get("request_id") not in request_ids
             ):
                 continue
 
@@ -3837,13 +3840,13 @@ async def _send_modeling_frame(
 
 
 def _skip_unrelated_modeling_failure(
-    response: dict[str, object], command_ids: Collection[ModelingCmdId]
+    response: dict[str, object], request_ids: Collection[str]
 ) -> bool:
     """Raise matching command or session errors before the SDK validates error codes."""
     if response.get("success") is not False:
         return False
     request_id = response.get("request_id")
-    if request_id is not None and request_id not in command_ids:
+    if request_id is not None and request_id not in request_ids:
         return True
 
     errors = response.get("errors")
@@ -3861,7 +3864,7 @@ def _skip_unrelated_modeling_failure(
 
 async def _await_modeling_response(
     ws: ClientConnection,
-    command_id: ModelingCmdId,
+    command_id: UUID,
     expected_response: type[_ModelingResponseT],
     response_description: str,
     deadline: _Deadline,
@@ -3894,7 +3897,7 @@ async def _send_modeling_command(
     """
     if deadline is None:
         deadline = _Deadline()
-    command_id = ModelingCmdId(uuid4())
+    command_id = uuid4()
     await _send_modeling_frame(
         ws,
         WebSocketRequest(
@@ -4150,7 +4153,7 @@ async def zoo_list_org_skills() -> list[dict[str, str]]:
 
 @api_operation
 async def zoo_search_org_dataset_semantic(
-    dataset_id: str,
+    dataset_id: UUID,
     query: str,
     limit: int | None = None,
 ) -> list[dict]:
@@ -4171,7 +4174,7 @@ async def zoo_search_org_dataset_semantic(
     async with _new_zoo_client() as client:
         try:
             matches = await client.orgs.search_org_dataset_semantic(
-                id=Uuid(dataset_id), q=query, limit=limit
+                id=dataset_id, q=query, limit=limit
             )
         except KittyCADClientError as exc:
             raise ZooMCPException(
@@ -4221,7 +4224,7 @@ async def zoo_create_cloud_project(
     body = CreateProjectRequest(title=title, entrypoint_path=entrypoint_path)
     if library_id is not None:
         try:
-            body.library_id = Uuid(str(UUID(library_id)))
+            body.library_id = UUID(library_id)
         except ValueError as exc:
             raise ZooMCPException("library_id must be a library UUID") from exc
 
@@ -4257,16 +4260,12 @@ async def zoo_create_cloud_project(
         raise ZooMCPException(
             f"Project creation returned an empty response. {check_before_retry}"
         )
-    try:
-        project_id = f"cloud:{UUID(project.id)}"
-    except ValueError as exc:
-        raise ZooMCPException(
-            f"Project creation returned an invalid project ID. {check_before_retry}"
-        ) from exc
     return {
-        "project_id": project_id,
+        "project_id": f"cloud:{project.id}",
         "title": project.title,
-        "library_id": project.library_id,
+        "library_id": str(project.library_id)
+        if project.library_id is not None
+        else None,
         "entrypoint_path": project.entrypoint_path,
     }
 
@@ -4401,7 +4400,7 @@ class ProjectFileSystem:
         if not project_id.startswith("cloud:"):
             raise ZooMCPException("project_id must have the cloud: prefix")
         try:
-            self.id = str(UUID(project_id.removeprefix("cloud:")))
+            self.id = UUID(project_id.removeprefix("cloud:"))
         except ValueError as exc:
             raise ZooMCPException(
                 "project_id must contain a cloud project UUID"
@@ -4418,7 +4417,7 @@ class ProjectFileSystem:
             self.config = get_client_config()
         except ValueError as exc:
             raise ZooMCPException(str(exc)) from exc
-        self.url = self.config.base_url.rstrip("/") + "/user/projects/" + self.id
+        self.url = f"{self.config.base_url.rstrip('/')}/user/projects/{self.id}"
 
     def _client(self) -> AsyncKittyCAD:
         client = AsyncKittyCAD(
@@ -4486,7 +4485,7 @@ class ProjectFileSystem:
             ) from exc
 
     async def _metadata(self, client: AsyncKittyCAD) -> dict:
-        project = await client.projects.get_project(id=Uuid(self.id))
+        project = await client.projects.get_project(id=self.id)
         data = project.model_dump(mode="json", exclude_unset=True)
         if not isinstance(data, dict) or not isinstance(data.get("revision"), str):
             raise ZooMCPException("Project response is missing its revision")
@@ -4518,15 +4517,21 @@ class ProjectFileSystem:
             cached = cache.get(key)
             if cached is not None:
                 return cached
-        file_id = entry["id"]
+        try:
+            version_id = UUID(revision)
+        except ValueError as exc:
+            raise ZooMCPException(
+                "Project response has an invalid revision UUID"
+            ) from exc
+        file_id = UUID(entry["id"])
         size = entry["byte_size"]
         content = io.BytesIO()
         # Allow ZIP headers, long filenames, and DEFLATE overhead while bounding
         # the download independently of the size declared inside the archive.
         archive_limit = size + size // 1000 + 128 * 1024
         async with client.projects.download_project_version(
-            id=Uuid(self.id),
-            version_id=Uuid(revision),
+            id=self.id,
+            version_id=version_id,
             format=ProjectArchiveFormat.ZIP,
             file_ids=[file_id],
         ) as response:
@@ -4723,13 +4728,13 @@ class ProjectFileSystem:
             title=metadata["title"],
             description=metadata["description"],
             entrypoint_path=metadata["entrypoint_path"],
-            category_ids=[Uuid(value) for value in metadata["category_ids"]],
+            category_ids=[UUID(value) for value in metadata["category_ids"]],
             expected_revision=metadata["revision"],
             deleted_paths=sorted(removed - previews),
         )
         try:
             project = await client.projects.update_project(
-                id=Uuid(self.id), body=body, file_attachments=dict(files)
+                id=self.id, body=body, file_attachments=dict(files)
             )
         except (json.JSONDecodeError, UnicodeDecodeError, ValidationError) as exc:
             raise ZooMCPException(

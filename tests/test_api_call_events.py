@@ -468,7 +468,7 @@ async def test_rest_ids_survive_http_and_parse_failures(client, httpx_mock, fail
 async def test_polling_captures_request_ids_and_original_operation_id(
     client, monkeypatch, httpx_mock, cube_stl
 ):
-    operation_id = "d4154735-9cf8-4bc4-98a4-7c7af077388f"
+    operation_id = Uuid("d4154735-9cf8-4bc4-98a4-7c7af077388f")
     monkeypatch.setattr(zoo_tools, "FILE_API_CALL_POLL_INTERVAL", 0)
 
     async def create(**kwargs):
@@ -478,6 +478,7 @@ async def test_polling_captures_request_ids_and_original_operation_id(
         )
 
     async def poll(**kwargs):
+        assert kwargs["id"] == operation_id
         response = await client.get_http_client().get("https://example.test/poll")
         response.raise_for_status()
         return SimpleNamespace(
@@ -499,7 +500,7 @@ async def test_polling_captures_request_ids_and_original_operation_id(
         assert await zoo_tools.zoo_calculate_volume(cube_stl, "cm3") == 42
     assert [(e.source, e.api_call_id) for e in events] == [
         ("rest", "create-request"),
-        ("file_operation", operation_id),
+        ("file_operation", str(operation_id)),
         ("rest", "poll-request"),
     ]
 
