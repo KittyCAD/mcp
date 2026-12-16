@@ -575,15 +575,21 @@ async def calculate_bounding_box_cad(
 @mcp.tool(title="Convert a CAD file", annotations=_DESTRUCTIVE_WRITE)
 async def convert_cad_file(
     input_file: str,
-    export_path: str | None,
-    export_format: str | None,
+    export_path: str | None = None,
+    export_format: str | None = None,
 ) -> str:
-    """Convert a CAD file from one format to another CAD file format.
+    """Convert a CAD file to another format.
 
     Args:
-        input_file (str): The input cad file to convert. The file should be one of the supported formats: .fbx, .gltf, .iges, .igs, .obj, .ply, .sldprt, .step, .stp, .stl (case-insensitive)
-        export_path (str | None): The path to save the converted CAD file to. If the path is a directory, a temporary file will be created in the directory. If the path is a file, it will be overwritten if the extension is valid.
-        export_format (str | None): The format of the exported CAD file. This should be one of 'fbx', 'glb', 'gltf', 'iges', 'obj', 'ply', 'step', 'stl'. If no format is provided, the default is 'step'.
+        input_file: Path to a .fbx, .gltf, .iges, .igs, .obj, .ply, .sldprt,
+            .step, .stp, or .stl file.
+        export_path: Output filename or existing directory. A successful conversion
+            overwrites a named file. Omit the path or supply a directory to create
+            a temporary file.
+        export_format: One of fbx, glb, gltf, iges, obj, ply, step, or stl.
+            Defaults to the filename extension, or step for a temporary file.
+            An explicit format must match the extension. Names are case-insensitive
+            and the aliases .igs and .stp mean IGES and STEP.
 
     Returns:
         str: The path to the converted CAD file, or an error message if the operation fails.
@@ -592,10 +598,10 @@ async def convert_cad_file(
     logger.info("convert_cad_file tool called")
 
     try:
-        step_path = await zoo_convert_cad_file(
+        output_path = await zoo_convert_cad_file(
             input_file=input_file, export_path=export_path, export_format=export_format
         )
-        return str(step_path)
+        return str(output_path)
     except Exception as e:
         return f"There was an error converting the CAD file: {e}"
 

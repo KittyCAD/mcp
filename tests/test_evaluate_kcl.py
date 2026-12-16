@@ -2,6 +2,7 @@ import asyncio
 import base64
 import io
 import json
+import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -13,9 +14,10 @@ from mcp.types import CallToolResult, ImageContent, TextContent
 from PIL import Image
 
 from tests.test_execution_preflight import Outcome, Session
+from zoo_mcp import ZooMCPException
 from zoo_mcp.client_config import ZooClientConfig, use_client_config
 from zoo_mcp.server import mcp
-from zoo_mcp.zoo_tools import KclExportRequest, zoo_evaluate_kcl
+from zoo_mcp.zoo_tools import KclExportRequest, zoo_evaluate_kcl, zoo_export_kcl
 
 
 class EvaluationSession(Session):
@@ -79,6 +81,72 @@ async def call(arguments):
     assert isinstance(result, CallToolResult)
     assert result.structured_content is not None
     return result, result.structured_content
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "filename, options, expected",
+    [
+        ("part.igs", {"export_format": None}, kcl.FileExportFormat.Iges),
+        ("part.IGES", {}, kcl.FileExportFormat.Iges),
+        ("part.stp", {"export_format": "STEP"}, kcl.FileExportFormat.Step),
+        (
+            "part.IGS",
+            {"export_format": kcl.FileExportFormat.Iges},
+            kcl.FileExportFormat.Iges,
+        ),
+    ],
+)
+async def test_standalone_export_format(
+    bindings, tmp_path, filename, options, expected
+):
+    output = tmp_path / filename
+    result = await zoo_export_kcl(kcl_code="x = 1", export_path=output, **options)
+    bindings.session.export.assert_awaited_once_with(expected)
+    assert result == output
+    assert output.read_bytes() == b"model"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("requested", ["stl", kcl.FileExportFormat.Step])
+async def test_standalone_export_rejects_mismatch_before_execution(
+    bindings, tmp_path, requested
+):
+    output = tmp_path / "part.igs"
+    output.write_bytes(b"keep")
+    with pytest.raises(ZooMCPException, match="does not match"):
+        await zoo_export_kcl(
+            kcl_code="x = 1", export_path=output, export_format=requested
+        )
+    bindings.opened.assert_not_awaited()
+    assert output.read_bytes() == b"keep"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("use_directory", [False, True])
+async def test_standalone_temporary_export_defaults_to_step(
+    bindings, tmp_path, monkeypatch, use_directory
+):
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    directory = tmp_path / "models.igs"
+    directory.mkdir()
+    output = await zoo_export_kcl(
+        kcl_code="x = 1", export_path=directory if use_directory else None
+    )
+    bindings.session.export.assert_awaited_once_with(kcl.FileExportFormat.Step)
+    assert output.parent == (directory if use_directory else tmp_path)
+    assert output.suffix == ".step"
+    assert output.read_bytes() == b"model"
+
+
+@pytest.mark.asyncio
+async def test_standalone_export_failure_preserves_destination(bindings, tmp_path):
+    output = tmp_path / "part.igs"
+    output.write_bytes(b"keep")
+    bindings.session.export.side_effect = RuntimeError("export failed")
+    with pytest.raises(RuntimeError, match="export failed"):
+        await zoo_export_kcl(kcl_code="x = 1", export_path=output)
+    assert output.read_bytes() == b"keep"
 
 
 @pytest.mark.asyncio

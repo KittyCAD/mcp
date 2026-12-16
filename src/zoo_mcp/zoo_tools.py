@@ -1546,71 +1546,67 @@ async def zoo_calculate_bounding_box_cad(
     return await asyncio.to_thread(_compute_stl_bounding_box, stl_data)
 
 
+@dataclass(frozen=True)
+class _ExportDestination:
+    format: FileExportFormat
+    file: Path | None = None
+    directory: Path | None = None
+
+    async def write(self, contents: bytes) -> Path:
+        """Open the destination only after the exporter has returned its contents."""
+        if self.file is not None:
+            async with aiofiles.open(self.file, "wb") as out:
+                await out.write(contents)
+            return self.file
+
+        async with aiofiles.tempfile.NamedTemporaryFile(
+            dir=self.directory, suffix=f".{self.format.value}", delete=False
+        ) as out:
+            await out.write(contents)
+            return Path(out.name)
+
+
+def _resolve_export_destination(
+    export_path: Path | str | None, export_format: str | None
+) -> _ExportDestination:
+    """Infer the format from a filename or default to STEP for a temporary file."""
+
+    def parse_format(name: str) -> FileExportFormat:
+        try:
+            return FileExportFormat(_normalize_ext(name))
+        except ValueError as exc:
+            raise ZooMCPException(f"Unsupported export format '{name}'") from exc
+
+    requested = parse_format(export_format) if export_format is not None else None
+    path = Path(export_path) if export_path is not None else None
+    if path is None or path.is_dir():
+        return _ExportDestination(requested or FileExportFormat.STEP, directory=path)
+    if not path.suffix:
+        raise ZooMCPException(
+            "Provide an output filename with an extension or an existing directory"
+        )
+
+    inferred = parse_format(path.suffix[1:])
+    if requested is not None and requested != inferred:
+        raise ZooMCPException(
+            f"Export format '{requested}' does not match destination extension '{path.suffix}'"
+        )
+    return _ExportDestination(inferred, file=path)
+
+
 @api_operation
 async def zoo_convert_cad_file(
     input_file: Path | str,
     export_path: Path | str | None = None,
-    export_format: FileExportFormat | str | None = FileExportFormat.STEP,
+    export_format: FileExportFormat | str | None = None,
 ) -> Path:
-    """Convert a cad file to another cad file
-
-    Args:
-        input_file (Path | str): path to the CAD file to convert. The file should be one of the supported formats: .fbx, .gltf, .iges, .igs, .obj, .ply, .sldprt, .step, .stp, .stl (case-insensitive)
-        export_path (Path | str | None): The path to save the cad file. If no path is provided, a temporary file will be created. If the path is a directory, a temporary file will be created in the directory. If the path is a file, it will be overwritten if the extension is valid.
-        export_format (FileExportFormat | str | None): Output format for the converted CAD file. This should be one of 'fbx', 'glb', 'gltf', 'iges', 'obj', 'ply', 'step', 'stl'. If no format is provided, the default is 'step'.
-
-    Returns:
-        Path: Return the path to the exported model if successful
-    """
-
+    """Convert a CAD file, inferring the format from the destination when omitted."""
     input_file = Path(input_file)
-    input_ext = input_file.suffix.split(".")[1].lower()
+    input_ext = input_file.suffix[1:].lower()
     if input_ext not in SUPPORTED_EXTS:
-        logger.error("The provided input path does not have a valid extension")
         raise ZooMCPException("The provided input path does not have a valid extension")
-    logger.info("Converting the cad file %s", str(input_file.resolve()))
-
-    # check the export format
-    if not export_format:
-        logger.warning("No export format provided, defaulting to step")
-        export_format = FileExportFormat.STEP
-    else:
-        try:
-            export_format = FileExportFormat(_normalize_ext(export_format))
-        except ValueError:
-            logger.warning(
-                "Invalid export format %s provided, defaulting to step", export_format
-            )
-            export_format = FileExportFormat.STEP
-
-    if export_path is None:
-        logger.warning("No export path provided, creating a temporary file")
-        export_path = await aiofiles.tempfile.NamedTemporaryFile(
-            delete=False, suffix=f".{export_format.value.lower()}"
-        )
-        export_path = Path(export_path.name)
-    else:
-        export_path = Path(export_path)
-        if export_path.suffix:
-            ext = _normalize_ext(export_path.suffix[1:])
-            if ext not in [i.value for i in FileExportFormat]:
-                logger.warning(
-                    "The provided export path does not have a valid extension, using a temporary file instead"
-                )
-                export_path = await aiofiles.tempfile.NamedTemporaryFile(
-                    dir=export_path.parent.resolve(),
-                    delete=False,
-                    suffix=f".{export_format.value.lower()}",
-                )
-            else:
-                logger.warning("The provided export path is a file, overwriting")
-        else:
-            export_path = await aiofiles.tempfile.NamedTemporaryFile(
-                dir=export_path.resolve(),
-                delete=False,
-                suffix=f".{export_format.value.lower()}",
-            )
-            logger.info("Using provided export path: %s", str(export_path.name))
+    destination = _resolve_export_destination(export_path, export_format)
+    logger.info("Converting %s to %s", input_file.resolve(), destination.format)
 
     async with aiofiles.open(input_file, "rb") as inp:
         data = await inp.read()
@@ -1618,7 +1614,7 @@ async def zoo_convert_cad_file(
     async with _new_zoo_client() as client:
         export_response = await client.file.create_file_conversion(
             src_format=FileImportFormat(_normalize_ext(input_ext)),
-            output_format=FileExportFormat(export_format),
+            output_format=destination.format,
             body=data,
         )
         export_response = await _resolve_file_api_call(
@@ -1628,16 +1624,10 @@ async def zoo_convert_cad_file(
             "convert file",
         )
 
-    if export_response.outputs is None:
-        logger.error("Failed to convert file")
-        raise ZooMCPException("Failed to convert file no output response")
+    if not export_response.outputs:
+        raise ZooMCPException("File conversion returned no files")
 
-    async with aiofiles.open(export_path, "wb") as out:
-        await out.write(next(iter(export_response.outputs.values())))
-
-    logger.info("KCL project exported successfully to %s", str(export_path.resolve()))
-
-    return export_path
+    return await destination.write(next(iter(export_response.outputs.values())))
 
 
 @dataclass
@@ -2668,79 +2658,34 @@ async def zoo_export_kcl(
     kcl_code: str | None = None,
     kcl_path: Path | str | None = None,
     export_path: Path | str | None = None,
-    export_format: kcl.FileExportFormat | str | None = kcl.FileExportFormat.Step,
+    export_format: kcl.FileExportFormat | str | None = None,
 ) -> Path:
-    """Export KCL code to a CAD file. Either kcl_code or kcl_path must be provided. If kcl_path is provided, it should point to a .kcl file or a directory containing a main.kcl file.
-
-    Args:
-        kcl_code (str | None): KCL code
-        kcl_path (Path | str | None): KCL path, the path should point to a .kcl file or a directory containing a main.kcl file.
-        export_path (Path | str | None): path to save the step file, this should be a directory or a file with the appropriate extension. If no path is provided, a temporary file will be created.
-        export_format (kcl.FileExportFormat | str | None): format to export the KCL code to. This should be one of 'fbx', 'glb', 'gltf', 'iges', 'obj', 'ply', 'step', 'stl'. If no format is provided, the default is 'step'.
-
-    Returns:
-        Path: Return the path to the exported model if successful
-    """
-
-    logger.info("Exporting KCL to Step")
-
+    """Export KCL to a CAD file, inferring the format from the destination when omitted."""
     _check_kcl_code_or_path(kcl_code, kcl_path)
 
-    # check the export format
-    if not export_format:
-        logger.warning("No export format provided, defaulting to step")
-        export_format = kcl.FileExportFormat.Step
-    elif isinstance(export_format, str):
-        export_format = _normalize_ext(export_format)
-        if export_format not in KCLExportFormat.formats.value:
-            logger.warning(
-                "Invalid export format %s provided, defaulting to step", export_format
-            )
-            export_format = kcl.FileExportFormat.Step
-        else:
-            export_format = KCLExportFormat.formats.value[export_format]
-
-    if export_path is None:
-        logger.warning("No export path provided, creating a temporary file")
-        export_path = await aiofiles.tempfile.NamedTemporaryFile(
-            delete=False, suffix=f".{str(export_format).split('.')[1].lower()}"
+    if isinstance(export_format, kcl.FileExportFormat):
+        # The native bindings expose FileExportFormat.Step without a .name attribute.
+        destination = _resolve_export_destination(
+            export_path, str(export_format).rsplit(".", 1)[-1]
         )
-        export_path = Path(export_path.name)
+        fmt = export_format
     else:
-        export_path = Path(export_path)
-        if export_path.suffix:
-            ext = _normalize_ext(export_path.suffix[1:])
-            if ext not in [i.value for i in FileExportFormat]:
-                logger.warning(
-                    "The provided export path does not have a valid extension, using a temporary file instead"
-                )
-                export_path = await aiofiles.tempfile.NamedTemporaryFile(
-                    dir=export_path.parent.resolve(),
-                    delete=False,
-                    suffix=f".{str(export_format).split('.')[1].lower()}",
-                )
-            else:
-                logger.warning("The provided export path is a file, overwriting")
-        else:
-            export_path = await aiofiles.tempfile.NamedTemporaryFile(
-                dir=export_path.resolve(),
-                delete=False,
-                suffix=f".{str(export_format).split('.')[1].lower()}",
+        destination = _resolve_export_destination(export_path, export_format)
+        fmt = KCLExportFormat.formats.value.get(destination.format.value)
+        if fmt is None:
+            raise ZooMCPException(
+                f"Unsupported KCL export format '{destination.format}'"
             )
-            logger.info("Using provided export path: %s", str(export_path.name))
 
-    async with aiofiles.open(export_path, "wb") as out:
+    async def export(session: kcl.KclSession) -> list[kcl.RawFile]:
+        return await session.export(fmt)
 
-        async def export(session: kcl.KclSession) -> list[kcl.RawFile]:
-            return await session.export(export_format)
-
-        export_response = await _execute_kcl_with_retries(
-            export, kcl_code, kcl_path, _operation="export_kcl"
-        )
-        await out.write(bytes(export_response[0].contents))
-
-    logger.info("KCL exported successfully to %s", str(export_path))
-    return Path(export_path)
+    files = await _execute_kcl_with_retries(
+        export, kcl_code, kcl_path, _operation="export_kcl"
+    )
+    if not files:
+        raise ZooMCPException("KCL export returned no files")
+    return await destination.write(bytes(files[0].contents))
 
 
 async def zoo_format_kcl(
