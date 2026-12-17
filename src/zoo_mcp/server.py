@@ -195,7 +195,10 @@ def _get_index_task(index: _PublicIndex) -> asyncio.Task[None]:
     if task is None or (task.done() and index._instance is None):
         task = asyncio.create_task(index.initialize(), name=index.__name__)
 
-        def log_failure(completed: asyncio.Task[None]) -> None:
+        def on_done(completed: asyncio.Task[None]) -> None:
+            # Drop the task's request context without removing a newer retry.
+            if _index_tasks.get(index) is completed:
+                del _index_tasks[index]
             if completed.cancelled():
                 return
             error = completed.exception()
@@ -204,7 +207,7 @@ def _get_index_task(index: _PublicIndex) -> asyncio.Task[None]:
                     "Failed to initialize %s index: %s", index.__name__, error
                 )
 
-        task.add_done_callback(log_failure)
+        task.add_done_callback(on_done)
         _index_tasks[index] = task
     return task
 

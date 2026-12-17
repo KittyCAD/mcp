@@ -126,6 +126,7 @@ async def test_guidelines_list_public_faq_without_login(
                 mcp.call_tool(name, arguments={"max_results": 1}),
             )
         assert ManufacturingDocs._instance is not None
+        assert ManufacturingDocs not in server._index_tasks
     assert ManufacturingDocs._instance is None
     assert not server._index_tasks
 
@@ -182,11 +183,21 @@ async def test_guidelines_unavailable_then_retry(
     with pytest.raises(ToolError, match="Zoo manufacturing FAQ index is unavailable"):
         await mcp.call_tool(name, arguments=arguments)
     assert ManufacturingDocs._instance is None
+    assert ManufacturingDocs not in server._index_tasks
 
     retry = await mcp.call_tool(name, arguments=arguments)
     assert isinstance(retry, CallToolResult) and retry.structured_content
     assert retry.structured_content["results"]
     assert "message" not in retry.structured_content
+
+
+@pytest.mark.asyncio
+async def test_cancelled_faq_initialization_releases_task() -> None:
+    task = server._get_index_task(ManufacturingDocs)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert ManufacturingDocs not in server._index_tasks
 
 
 @pytest.mark.asyncio
