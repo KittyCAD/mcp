@@ -163,7 +163,11 @@ async def test_requested_outputs_reuse_one_real_execution_session(monkeypatch):
         "https://api.example",
         headers={"X-Request-Source": "execution-preflight"},
     )
-    with use_client_config(config):
+    with (
+        use_client_config(config),
+        zoo_tools.capture_execution_stage_events() as stages,
+        zoo_tools.capture_execution_stage_events(propagate=True) as inner,
+    ):
         result = await zoo_tools.zoo_execute_kcl(
             kcl_code="x = 1",
             snapshot_request=zoo_tools.KclSnapshotRequest(("front", camera)),
@@ -173,6 +177,21 @@ async def test_requested_outputs_reuse_one_real_execution_session(monkeypatch):
         )
 
     assert result.ok
+    assert stages == inner
+    steps = stages[-1].steps
+    assert [step.name for step in steps] == [
+        "kcl_session",
+        "sketch_constraints",
+        "snapshots",
+        "snapshot_batch",
+        "snapshot_batch",
+        "physical_analysis",
+        "session_close",
+    ]
+    assert all(
+        step.outcome == "succeeded" and step.elapsed_seconds >= 0 for step in steps
+    )
+    assert [step.views for step in steps if step.views] == [("front",), ("custom_2",)]
     assert calls == [
         "constraints",
         "snapshot:True",
@@ -259,7 +278,10 @@ async def test_compatible_snapshot_views_share_one_call(
     inspection = zoo_tools.KclExecutionInspection()
 
     await zoo_tools._collect_session_snapshots(
-        cast(Any, session), zoo_tools.KclSnapshotRequest(views, zoom=zoom), inspection
+        cast(Any, session),
+        zoo_tools.KclSnapshotRequest(views, zoom=zoom),
+        inspection,
+        [],
     )
 
     session.snapshots.assert_awaited_once()
@@ -284,6 +306,7 @@ async def test_mixed_snapshot_batches_preserve_zoom_and_request_order(snapshot_c
         cast(Any, session),
         zoo_tools.KclSnapshotRequest(_snapshot_views("mixed")),
         inspection,
+        [],
     )
 
     calls = session.snapshots.await_args_list
@@ -306,13 +329,17 @@ async def test_mixed_snapshot_batches_preserve_zoom_and_request_order(snapshot_c
 @pytest.mark.parametrize("batch_failure", ["exception", "wrong_count"])
 @pytest.mark.parametrize("failed_views", [(), (1,), (0, 1, 2, 3)])
 async def test_failed_snapshot_batch_isolates_individual_results(
-    snapshot_capture, batch_failure, failed_views
+    snapshot_capture, batch_failure, failed_views, monkeypatch
 ):
     session, created = snapshot_capture
     views = _snapshot_views("named")
     inspection = zoo_tools.KclExecutionInspection()
 
+    clock = [0]
+    monkeypatch.setattr(zoo_tools, "monotonic", lambda: clock[0])
+
     async def render(_format, options, *, zoom):
+        clock[0] += 1
         indices = _snapshot_positions(created, options)
         if len(indices) > 1:
             if batch_failure == "exception":
@@ -324,9 +351,18 @@ async def test_failed_snapshot_batch_isolates_individual_results(
         return [f"image:{index}".encode()]
 
     session.snapshots.side_effect = render
+    steps = []
     await zoo_tools._collect_session_snapshots(
-        cast(Any, session), zoo_tools.KclSnapshotRequest(views), inspection
+        cast(Any, session), zoo_tools.KclSnapshotRequest(views), inspection, steps
     )
+    assert [step.elapsed_seconds for step in steps] == [1] * 5
+    assert [(step.views, step.outcome) for step in steps] == [
+        (views, "failed"),
+        *[
+            ((view,), "failed" if i in failed_views else "succeeded")
+            for i, view in enumerate(views)
+        ],
+    ]
 
     assert [
         _snapshot_positions(created, call.args[1])
@@ -358,7 +394,7 @@ async def test_failed_single_snapshot_is_not_retried(snapshot_capture, empty_res
     inspection = zoo_tools.KclExecutionInspection()
 
     await zoo_tools._collect_session_snapshots(
-        cast(Any, session), zoo_tools.KclSnapshotRequest(("front",)), inspection
+        cast(Any, session), zoo_tools.KclSnapshotRequest(("front",)), inspection, []
     )
 
     session.snapshots.assert_awaited_once()
@@ -374,13 +410,16 @@ async def test_cancelled_snapshot_batch_does_not_retry_views(snapshot_capture):
     session, _created = snapshot_capture
     session.snapshots.side_effect = asyncio.CancelledError()
 
+    steps = []
     with pytest.raises(asyncio.CancelledError):
         await zoo_tools._collect_session_snapshots(
             cast(Any, session),
             zoo_tools.KclSnapshotRequest(_snapshot_views("named")),
             zoo_tools.KclExecutionInspection(),
+            steps,
         )
 
+    assert steps[0].outcome == "cancelled"
     session.snapshots.assert_awaited_once()
 
 
@@ -773,6 +812,8 @@ async def test_stage_telemetry_times_each_phase_without_contents(
         events[1].outcome
         == {None: "succeeded", "mock": "not_run", "real": "failed"}[failure]
     )
+    if failure != "mock":
+        assert events[1].steps[0].elapsed_seconds == 7
     assert all(event.operation == "execute_kcl" for event in events)
     assert "PRIVATE_CUSTOMER_CONTENT" not in repr(events) + caplog.text
     assert "PRIVATE_CUSTOMER_CONTENT" in repr(result.mock_preflight)
