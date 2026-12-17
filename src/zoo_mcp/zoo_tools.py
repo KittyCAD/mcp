@@ -4643,6 +4643,23 @@ class ProjectFileSystem:
             cache.put(key, data)
         return data
 
+    @staticmethod
+    def kcl_entrypoint(metadata: dict) -> str | None:
+        """Return the declared KCL file from a validated project manifest.
+
+        Readers can inspect unsupported projects without enabling mutations.
+        Match the exact canonical path that the Projects API will receive.
+        """
+        entrypoint = metadata.get("entrypoint_path")
+        if (
+            not isinstance(entrypoint, str)
+            or PurePosixPath(entrypoint).suffix != ".kcl"
+        ):
+            return None
+        if any(entry["relative_path"] == entrypoint for entry in metadata["files"]):
+            return entrypoint
+        return None
+
     async def _snapshot(self, client: AsyncKittyCAD) -> _ProjectSnapshot:
         """Fetch current metadata and reuse verified bytes for unchanged files."""
         metadata = await self._metadata(client)
@@ -4655,9 +4672,9 @@ class ProjectFileSystem:
             )
         if not metadata["access"]["can_edit"]:
             raise ZooMCPException("The caller cannot edit this project")
-        if metadata["entrypoint_path"] != "main.kcl":
+        if self.kcl_entrypoint(metadata) is None:
             raise ZooMCPException(
-                "Filesystem mutations require main.kcl as the entrypoint"
+                "Filesystem mutations require an existing KCL entrypoint in the project"
             )
         files = {}
         for entry in metadata["files"]:
@@ -4828,6 +4845,8 @@ class ProjectFileSystem:
     async def _mutate(
         self,
         transform: Callable[[dict[str, bytes]], set[str]],
+        *,
+        allow_entrypoint_write: bool = False,
     ) -> dict:
         async with self._operation() as client:
             for _ in range(_PROJECT_ATTEMPTS):
@@ -4837,8 +4856,17 @@ class ProjectFileSystem:
                 written_paths = transform(updated)
                 _validate_project_paths(updated)
                 _check_project_size(sum(map(len, updated.values())), self.limit)
-                if "main.kcl" not in updated:
-                    raise ZooMCPException("main.kcl must remain the entrypoint")
+                # Check the final paths after directory moves and destination
+                # resolution, using the current entrypoint on every retry.
+                entrypoint = snapshot.metadata["entrypoint_path"]
+                if entrypoint not in updated:
+                    raise ZooMCPException(
+                        f"Cannot remove or move the project entrypoint {entrypoint}"
+                    )
+                if entrypoint in written_paths and not allow_entrypoint_write:
+                    raise ZooMCPException(
+                        f"Cannot overwrite the project entrypoint {entrypoint} through copy or move"
+                    )
                 if snapshot.metadata["project_toml_path"] not in updated:
                     raise ZooMCPException(
                         "Cannot remove or move project.toml; the Project API requires "
@@ -4873,7 +4901,7 @@ class ProjectFileSystem:
             files[path] = content
             return {path}
 
-        project = await self._mutate(transform)
+        project = await self._mutate(transform, allow_entrypoint_write=True)
         if path == project["project_toml_path"]:
             # The API stamps cloud identity into the manifest. Use the acknowledged
             # version, even if another writer has since replaced the current one.
@@ -4913,8 +4941,8 @@ class ProjectFileSystem:
     @api_operation
     async def rm(self, path: str) -> dict:
         path = _project_path(path)
-        if not path or path == "main.kcl":
-            raise ZooMCPException("Cannot remove the project root or main.kcl")
+        if not path:
+            raise ZooMCPException("Cannot remove the project root")
 
         def transform(files: dict[str, bytes]) -> set[str]:
             targets = _project_subtree(files, path)
@@ -4929,8 +4957,8 @@ class ProjectFileSystem:
 
     async def _copy(self, source: str, destination: str, *, move: bool) -> dict:
         source, destination = _project_path(source), _project_path(destination)
-        if not source or (move and source == "main.kcl"):
-            raise ZooMCPException("Cannot copy the project root or move main.kcl")
+        if not source:
+            raise ZooMCPException("Cannot copy or move the project root")
 
         def transform(files: dict[str, bytes]) -> set[str]:
             kind = _project_kind(files, source)
@@ -4939,8 +4967,6 @@ class ProjectFileSystem:
             target = destination
             if _project_kind(files, target) == "directory":
                 target = str(PurePosixPath(target) / PurePosixPath(source).name)
-            if target == "main.kcl":
-                raise ZooMCPException("Cannot overwrite main.kcl through copy or move")
             if source == target or (
                 kind == "directory" and target.startswith(source + "/")
             ):

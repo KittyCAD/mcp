@@ -2201,7 +2201,8 @@ async def project_write_file(
     Without encoding, bytes are written unchanged and strings use UTF-8.
     Explicit encoding applies to strings: utf-8 for text or base64 for binary
     data over JSON MCP transports. Replaces the file if present, including
-    main.kcl. Without expected_revision, conflicts refresh and reapply this write.
+    the project's declared KCL entrypoint, which may be nested or custom-named.
+    Without expected_revision, conflicts refresh and reapply this write.
     max_project_bytes bounds total uncompressed project bytes (default 256 MiB).
     Returns acknowledged project metadata plus the normalized path, contents,
     and encoding. Text uses UTF-8; raw bytes and base64 inputs return base64.
@@ -2258,7 +2259,8 @@ async def project_rm(
     """Remove a cloud project file or directory recursively, without globbing.
 
     Uses the Zoo Projects API (https://zoo.dev/docs/developer-tools/api/projects).
-    Cannot remove the project root or main.kcl. Without expected_revision,
+    Cannot remove the root, the declared KCL entrypoint, or a directory
+    containing it. Without expected_revision,
     conflicts remove the latest contents beneath the path, including new files.
     Default total uncompressed project limit: 256 MiB.
     Pass expected_revision from a read to reject stale edits, including changes
@@ -2284,7 +2286,8 @@ async def project_cp(
     """Copy a file or directory within a cloud:<uuid> project in one upload.
 
     An existing destination directory receives the source basename. Existing
-    files may be replaced, except main.kcl. Directory collisions are errors.
+    files may be replaced, except the declared KCL entrypoint. Directory
+    collisions are errors.
     Without expected_revision, conflicts refresh and reapply.
     Default total project limit: 256 MiB.
     Pass expected_revision from a read to reject stale edits, including changes
@@ -2309,8 +2312,9 @@ async def project_mv(
 ) -> dict:
     """Move a file or directory within a cloud project in one replacement upload.
 
-    Uses project_cp destination rules. Cannot move or overwrite main.kcl or
-    move the root. Without expected_revision, conflicts refresh and reapply
+    Uses project_cp destination rules. Cannot move the root, the declared KCL
+    entrypoint or its parents, or overwrite the entrypoint.
+    Without expected_revision, conflicts refresh and reapply
     against the latest contents.
     Default total uncompressed project limit: 256 MiB.
     Pass expected_revision from a read to reject stale edits, including changes
