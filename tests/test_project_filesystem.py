@@ -806,11 +806,92 @@ async def test_slow_file_download_allows_metadata_queries(
 
 
 @pytest.mark.asyncio
-async def test_unsupported_entrypoint_is_rejected_before_downloading(api):
-    api.entrypoint = "parts/model.kcl"
-    with pytest.raises(ZooMCPException, match="require main.kcl"):
+@pytest.mark.parametrize(
+    "entrypoint", ["missing.kcl", "./main.kcl", "../main.kcl", "parts/a.bin", ""]
+)
+async def test_invalid_entrypoint_is_rejected_before_downloading(api, entrypoint):
+    api.entrypoint = entrypoint
+    with pytest.raises(ZooMCPException, match="entrypoint"):
         await ProjectFileSystem(PROJECT_ID).write_file("new", "x")
     assert len(api.requests) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "editable,revision,error",
+    [(False, 1, "cannot edit"), (True, 2, "changed since it was read")],
+)
+async def test_nested_entrypoint_requires_access_and_current_revision(
+    api, editable, revision, error
+):
+    api.entrypoint = "parts/model.kcl"
+    api.files[api.entrypoint] = api.files.pop("main.kcl")
+    api.editable = editable
+    api.revision = revision
+    with pytest.raises(ZooMCPException, match=error):
+        await project_write_file(
+            PROJECT_ID, api.entrypoint, "// edit", expected_revision=revision_id(1)
+        )
+    assert len(api.requests) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "op,args",
+    [
+        ("rm", ["parts/model.kcl"]),
+        ("rm", ["parts"]),
+        ("mv", ["parts/model.kcl", "moved.kcl"]),
+        ("mv", ["parts", "renamed"]),
+        ("cp", ["main.kcl", "parts/model.kcl"]),
+        ("mv", ["main.kcl", "parts/model.kcl"]),
+        ("cp", ["model.kcl", "parts"]),
+        ("mv", ["model.kcl", "parts"]),
+    ],
+)
+async def test_cannot_remove_move_or_overwrite_nested_entrypoint(api, op, args):
+    api.entrypoint = "parts/model.kcl"
+    api.files[api.entrypoint] = b"// entrypoint"
+    api.files["model.kcl"] = b"// replacement"
+    with pytest.raises(ZooMCPException, match="entrypoint"):
+        await getattr(ProjectFileSystem(PROJECT_ID), op)(*args)
+    assert not api.uploads
+
+
+@pytest.mark.asyncio
+async def test_root_main_is_an_ordinary_file_with_a_custom_entrypoint(api):
+    api.entrypoint = "parts/model.kcl"
+    api.files[api.entrypoint] = b"// entrypoint"
+    fs = ProjectFileSystem(PROJECT_ID)
+    await fs.cp(api.entrypoint, "main.kcl")
+    await fs.mv("main.kcl", "backup.kcl")
+    await fs.mv("backup.kcl", "main.kcl")
+    await fs.rm("main.kcl")
+    assert "main.kcl" not in api.files
+    assert api.files[api.entrypoint] == b"// entrypoint"
+    assert all(body["entrypoint_path"] == api.entrypoint for body, _ in api.uploads)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("operation", ["cp", "mv"])
+async def test_conflict_rechecks_the_entrypoint_before_overwrite(
+    api, project_transport, operation
+):
+    api.files["model.kcl"] = b"// replacement"
+    api.files["parts/model.kcl"] = b"// future entrypoint"
+    api.failure = "conflict"
+
+    def handle(request):
+        response = api.handle(request)
+        if response.status_code == 409:
+            api.entrypoint = "parts/model.kcl"
+        return response
+
+    project_transport(handle)
+    with pytest.raises(ZooMCPException, match="entrypoint"):
+        await getattr(ProjectFileSystem(PROJECT_ID), operation)("model.kcl", "parts")
+    assert len(api.uploads) == 1
+    assert api.files["parts/model.kcl"] == b"// future entrypoint"
 
 
 @pytest.mark.asyncio
@@ -1776,17 +1857,26 @@ async def test_shared_filesystem_returns_each_reads_own_revision(
 
 
 @pytest.mark.asyncio
-async def test_read_returns_the_revision_the_agent_can_use_for_its_write(api):
+@pytest.mark.parametrize(
+    "entrypoint", ["main.kcl", "assembly/main.kcl", "model.kcl", "parts/model.kcl"]
+)
+async def test_read_returns_the_revision_the_agent_can_use_for_its_write(
+    api, entrypoint
+):
     from zoo_mcp.server import project_read_file
 
-    result = await project_read_file(PROJECT_ID, "main.kcl")
+    api.entrypoint = entrypoint
+    api.files[entrypoint] = api.files.pop("main.kcl")
+    original = api.files.copy()
+    result = await project_read_file(PROJECT_ID, entrypoint)
     assert result["contents"] == "// main"
     assert result["revision"] == revision_id(1)
     saved = await project_write_file(
-        PROJECT_ID, "main.kcl", "// edited", expected_revision=result["revision"]
+        PROJECT_ID, entrypoint, "// edited", expected_revision=result["revision"]
     )
     assert saved["revision"] == revision_id(2)
-    assert api.files["main.kcl"] == b"// edited"
+    assert api.uploads[0][0]["entrypoint_path"] == entrypoint
+    assert api.files == {**original, entrypoint: b"// edited"}
 
 
 @pytest.mark.asyncio
