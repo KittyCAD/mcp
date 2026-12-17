@@ -2556,6 +2556,23 @@ async def _execute_kcl_with_preflight(
             steps=steps,
         )
         raise
+    except kcl.PanicException as panic:
+        # PyO3 panics bypass Exception. Report the timings and let the caller
+        # handle the original panic.
+        _report_execution_stage_event(
+            operation,
+            stage,
+            "failed",
+            started_at,
+            attempts,
+            type(panic).__name__,
+            steps,
+        )
+        if stage == "mock_preflight":
+            _report_execution_stage_event(
+                operation, "real_execution", "not_run", started_at, 0
+            )
+        raise
     except Exception as error:
         detail = resolved.source_report(str(error)) if resolved else str(error)
         if (

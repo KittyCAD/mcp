@@ -424,6 +424,69 @@ async def test_cancelled_snapshot_batch_does_not_retry_views(snapshot_capture):
 
 
 @pytest.mark.asyncio
+async def test_snapshot_panic_preserves_stage_timings(monkeypatch, snapshot_capture):
+    session, _created = snapshot_capture
+    panic = kcl.PanicException("PRIVATE_CUSTOMER_CONTENT")
+    clock = [0.0]
+
+    async def panic_during_snapshot(*args, **kwargs):
+        clock[0] += 7
+        raise panic
+
+    session.snapshots.side_effect = panic_during_snapshot
+    monkeypatch.setattr(zoo_tools, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(kcl, "mock_execute_code", AsyncMock(return_value=Outcome()))
+    monkeypatch.setattr(kcl, "new_kcl_session_code", AsyncMock(return_value=session))
+    with (
+        use_client_config(ZooClientConfig("synthetic-session-token")),
+        zoo_tools.capture_execution_stage_events() as events,
+        pytest.raises(kcl.PanicException) as raised,
+    ):
+        await zoo_tools.zoo_evaluate_kcl(
+            kcl_code="x = 1",
+            snapshot_request=zoo_tools.KclSnapshotRequest(("front", "top")),
+        )
+
+    assert raised.value is panic
+    session.snapshots.assert_awaited_once()
+    assert session.calls == ["close"]
+    assert "PRIVATE_CUSTOMER_CONTENT" not in repr(events)
+    mock, real = events
+    assert mock.outcome == "succeeded"
+    assert (real.stage, real.outcome, real.error_family) == (
+        "real_execution",
+        "failed",
+        "PanicException",
+    )
+    assert real.elapsed_seconds == 7
+    assert [(s.name, s.outcome, s.elapsed_seconds) for s in real.steps] == [
+        ("kcl_session", "succeeded", 0),
+        ("sketch_constraints", "succeeded", 0),
+        ("snapshots", "failed", 7),
+        ("snapshot_batch", "failed", 7),
+        ("session_close", "succeeded", 0),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_preflight_panic_records_skipped_execution(monkeypatch):
+    mock = AsyncMock(side_effect=kcl.PanicException("mock panic"))
+    real = AsyncMock()
+    mock_bindings(monkeypatch, mock, real)
+    with (
+        zoo_tools.capture_execution_stage_events() as events,
+        pytest.raises(kcl.PanicException),
+    ):
+        await zoo_tools.zoo_execute_kcl(kcl_code="x = 1")
+
+    real.assert_not_awaited()
+    assert [(e.stage, e.outcome, e.attempts) for e in events] == [
+        ("mock_preflight", "failed", 1),
+        ("real_execution", "not_run", 0),
+    ]
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("severity", "expected_ok", "expected_calls"),
     [
