@@ -1724,6 +1724,35 @@ class ResultZooEvaluateKcl(ResultZooExecuteKclLocal):
     exports: list[KclExportResult] = field(default_factory=list)
 
 
+@dataclass(slots=True)
+class ExecutionStep:
+    """One part of real execution. Snapshot batches are nested in snapshots."""
+
+    name: str
+    views: tuple[str, ...] = ()
+    outcome: KclInspectionStatus | Literal["cancelled"] = "succeeded"
+    elapsed_seconds: float = 0.0
+
+
+@contextmanager
+def _time_step(
+    steps: list[ExecutionStep], name: str, views: tuple[str, ...] = ()
+) -> Generator[ExecutionStep, None, None]:
+    step = ExecutionStep(name, views)
+    steps.append(step)
+    start = monotonic()
+    try:
+        yield step
+    except asyncio.CancelledError:
+        step.outcome = "cancelled"
+        raise
+    except BaseException:
+        step.outcome = "failed"
+        raise
+    finally:
+        step.elapsed_seconds = monotonic() - start
+
+
 @dataclass(frozen=True, slots=True)
 class ExecutionStageEvent:
     """Stage timing and outcome, without source code or diagnostic details."""
@@ -1734,24 +1763,30 @@ class ExecutionStageEvent:
     elapsed_seconds: float
     attempts: int
     error_family: str | None
+    steps: tuple[ExecutionStep, ...] = field(default=(), hash=False)
 
 
-_execution_stage_event_buffer: ContextVar[list[ExecutionStageEvent] | None] = (
-    ContextVar("execution_stage_event_buffer", default=None)
+_execution_stage_event_buffers: ContextVar[tuple[list[ExecutionStageEvent], ...]] = (
+    ContextVar("execution_stage_event_buffers", default=())
 )
 
 
 @contextmanager
-def capture_execution_stage_events() -> Generator[
-    list[ExecutionStageEvent], None, None
-]:
-    """Collect execution stage events emitted in the current async context."""
+def capture_execution_stage_events(
+    *,
+    propagate: bool = False,
+) -> Generator[list[ExecutionStageEvent], None, None]:
+    """Collect stage events, including those emitted by child tasks.
+
+    With propagate=True, enclosing captures receive each event as it is emitted.
+    """
     events: list[ExecutionStageEvent] = []
-    token = _execution_stage_event_buffer.set(events)
+    parents = _execution_stage_event_buffers.get() if propagate else ()
+    token = _execution_stage_event_buffers.set((*parents, events))
     try:
         yield events
     finally:
-        _execution_stage_event_buffer.reset(token)
+        _execution_stage_event_buffers.reset(token)
 
 
 def _report_execution_stage_event(
@@ -1761,13 +1796,13 @@ def _report_execution_stage_event(
     started_at: float,
     attempts: int,
     error_family: str | None = None,
+    steps: Collection[ExecutionStep] = (),
 ) -> None:
     elapsed = 0.0 if outcome == "not_run" else monotonic() - started_at
     event = ExecutionStageEvent(
-        operation, stage, outcome, elapsed, attempts, error_family
+        operation, stage, outcome, elapsed, attempts, error_family, tuple(steps)
     )
-    events = _execution_stage_event_buffer.get()
-    if events is not None:
+    for events in _execution_stage_event_buffers.get():
         events.append(event)
     logger.info(
         "KCL execution operation=%s stage=%s outcome=%s elapsed_seconds=%.3f "
@@ -2019,6 +2054,7 @@ async def _collect_session_snapshots(
     session: kcl.KclSession,
     request: KclSnapshotRequest,
     inspection: KclExecutionInspection,
+    steps: list[ExecutionStep],
 ) -> None:
     # Each snapshots() call initializes and tears down CPU graphics. Batch
     # compatible views, retaining their original positions for the collage.
@@ -2043,18 +2079,21 @@ async def _collect_session_snapshots(
         views: list[tuple[int, str, kcl.SnapshotOptions]], zoom: bool
     ) -> None:
         try:
-            rendered = await session.snapshots(
-                kcl.ImageFormat.Jpeg,
-                [options for _, _, options in views],
-                zoom=zoom,
-            )
-            if not rendered:
-                raise ZooMCPException("snapshot returned no image")
-            if len(rendered) != len(views):
-                raise ZooMCPException(
-                    f"snapshot returned {len(rendered)} images for {len(views)} views"
+            with _time_step(
+                steps, "snapshot_batch", tuple(name for _, name, _ in views)
+            ):
+                rendered = await session.snapshots(
+                    kcl.ImageFormat.Jpeg,
+                    [options for _, _, options in views],
+                    zoom=zoom,
                 )
-            images = [bytes(image) for image in rendered]
+                if not rendered:
+                    raise ZooMCPException("snapshot returned no image")
+                if len(rendered) != len(views):
+                    raise ZooMCPException(
+                        f"snapshot returned {len(rendered)} images for {len(views)} views"
+                    )
+                images = [bytes(image) for image in rendered]
         except Exception as error:
             if len(views) > 1:
                 # The bindings discard partial images when a batch fails.
@@ -2348,6 +2387,7 @@ async def _execute_kcl_with_preflight(
         reuse.reused = False
     started_at = monotonic()
     attempts = 0
+    steps: list[ExecutionStep] = []
     resolved: _ResolvedKclExecution | None = None
     try:
         async with _resolve_kcl_execution(kcl_code, kcl_path) as resolved:
@@ -2423,30 +2463,39 @@ async def _execute_kcl_with_preflight(
                         ),
                     )
 
-                session = await _execute_with_retries(
-                    execute_session, _operation=operation
-                )
+                with _time_step(steps, "kcl_session"):
+                    session = await _execute_with_retries(
+                        execute_session, _operation=operation
+                    )
                 try:
                     outcome = session.outcome
                     if reuse is not None:
                         reuse.retain(resolved.fingerprint(), stage, outcome)
-                    constraint_report = outcome.sketch_constraint_report()
-                    inspection.sketch_constraints = _format_session_constraint_report(
-                        constraint_report, resolved
-                    )
-                    inspection.sketch_constraints_status = (
-                        "succeeded" if constraint_report.is_complete else "partial"
-                    )
+                    with _time_step(steps, "sketch_constraints") as step:
+                        constraint_report = outcome.sketch_constraint_report()
+                        inspection.sketch_constraints = (
+                            _format_session_constraint_report(
+                                constraint_report, resolved
+                            )
+                        )
+                        inspection.sketch_constraints_status = (
+                            "succeeded" if constraint_report.is_complete else "partial"
+                        )
+                        step.outcome = inspection.sketch_constraints_status
                     issues = _format_execution_issues(outcome)
                     if "fatal" not in issues and "error" not in issues:
                         if snapshot_request is not None:
-                            await _collect_session_snapshots(
-                                session, snapshot_request, inspection
-                            )
+                            with _time_step(steps, "snapshots") as step:
+                                await _collect_session_snapshots(
+                                    session, snapshot_request, inspection, steps
+                                )
+                                step.outcome = inspection.rendered_snapshots_status
                         if physical_properties_request is not None:
-                            await _collect_session_physical_properties(
-                                session, physical_properties_request, inspection
-                            )
+                            with _time_step(steps, "physical_analysis") as step:
+                                await _collect_session_physical_properties(
+                                    session, physical_properties_request, inspection
+                                )
+                                step.outcome = inspection.physical_analysis_status
                         preview_export = getattr(session, "preview_export", None)
                         if final_preview is not None and preview_export is not None:
                             try:
@@ -2457,7 +2506,8 @@ async def _execute_kcl_with_preflight(
                         if exports:
                             await _collect_session_exports(session, exports)
                 finally:
-                    await session.close()
+                    with _time_step(steps, "session_close"):
+                        await session.close()
 
                 has_blocking_issues = "fatal" in issues or "error" in issues
                 real = KclExecutionStage(
@@ -2476,6 +2526,7 @@ async def _execute_kcl_with_preflight(
                 started_at,
                 attempts,
                 real.error_family,
+                steps,
             )
             if artifact_graph is not None:
                 return ResultZooExecuteKclRemote(
@@ -2502,6 +2553,7 @@ async def _execute_kcl_with_preflight(
             "cancelled",
             started_at,
             attempts,
+            steps=steps,
         )
         raise
     except Exception as error:
@@ -2521,6 +2573,7 @@ async def _execute_kcl_with_preflight(
             started_at,
             attempts,
             error_family,
+            steps,
         )
         if stage == "mock_preflight":
             mock = KclExecutionStage(
