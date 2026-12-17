@@ -131,6 +131,7 @@ from zoo_mcp.kcl_samples import (
     list_available_samples,
     search_samples,
 )
+from zoo_mcp.manufacturing_docs import ManufacturingDocs, lookup_guidelines
 from zoo_mcp.utils.async_utils import run_blocking
 from zoo_mcp.utils.image_utils import (
     encode_image,
@@ -166,6 +167,8 @@ from zoo_mcp.zoo_tools import (
     zoo_get_sketch_constraint_status,
     zoo_import_cad_file,
     zoo_lint_and_fix_kcl,
+    zoo_list_manufacturing_finishes,
+    zoo_list_manufacturing_materials,
     zoo_list_org_datasets,
     zoo_list_org_skills,
     zoo_mock_execute_kcl,
@@ -177,17 +180,25 @@ from zoo_mcp.zoo_tools import (
     zoo_visualize_sketch,
 )
 
-_KCLIndex = type[KCLDocs] | type[KCLSamples]
-_kcl_index_tasks: dict[_KCLIndex, asyncio.Task[None]] = {}
+_PublicIndex = type[KCLDocs] | type[KCLSamples] | type[ManufacturingDocs]
+_INDEX_LABELS: dict[_PublicIndex, str] = {
+    KCLDocs: "KCL documentation",
+    KCLSamples: "KCL samples",
+    ManufacturingDocs: "Zoo manufacturing FAQ",
+}
+_index_tasks: dict[_PublicIndex, asyncio.Task[None]] = {}
 
 
-def _get_kcl_index_task(index: _KCLIndex) -> asyncio.Task[None]:
+def _get_index_task(index: _PublicIndex) -> asyncio.Task[None]:
     """Share an index's in-flight attempt and retry it after failure."""
-    task = _kcl_index_tasks.get(index)
+    task = _index_tasks.get(index)
     if task is None or (task.done() and index._instance is None):
         task = asyncio.create_task(index.initialize(), name=index.__name__)
 
-        def log_failure(completed: asyncio.Task[None]) -> None:
+        def on_done(completed: asyncio.Task[None]) -> None:
+            # Drop the task's request context without removing a newer retry.
+            if _index_tasks.get(index) is completed:
+                del _index_tasks[index]
             if completed.cancelled():
                 return
             error = completed.exception()
@@ -196,42 +207,38 @@ def _get_kcl_index_task(index: _KCLIndex) -> asyncio.Task[None]:
                     "Failed to initialize %s index: %s", index.__name__, error
                 )
 
-        task.add_done_callback(log_failure)
-        _kcl_index_tasks[index] = task
+        task.add_done_callback(on_done)
+        _index_tasks[index] = task
     return task
 
 
 async def _init_kcl_indexes() -> None:
     """Warm both indexes independently; tools observe their own fetch errors."""
     await asyncio.gather(
-        _get_kcl_index_task(KCLDocs),
-        _get_kcl_index_task(KCLSamples),
+        _get_index_task(KCLDocs),
+        _get_index_task(KCLSamples),
         return_exceptions=True,
     )
 
 
-async def _ensure_kcl_index(index: _KCLIndex) -> None:
+async def _ensure_index(index: _PublicIndex) -> None:
     """Await only the requested index, keeping shared work alive on cancellation."""
     if index._instance is not None:
         return
-    await asyncio.shield(_get_kcl_index_task(index))
+    await asyncio.shield(_get_index_task(index))
     if index._instance is None:
-        label = "KCL documentation" if index is KCLDocs else "KCL samples"
-        raise RuntimeError(f"{label} index is unavailable; please retry")
+        raise ToolError(f"{_INDEX_LABELS[index]} index is unavailable; please retry")
 
 
 @asynccontextmanager
 async def _lifespan(_server: MCPServer) -> AsyncGenerator[None, None]:
-    """Eagerly start index population when the server starts.
-
-    Each tool waits only for its own index if its background fetch is unfinished.
-    """
+    """Warm the KCL indexes at startup and release all public indexes on shutdown."""
     startup_task = asyncio.create_task(_init_kcl_indexes())
     login_task = start_saved_login()
     try:
         yield
     finally:
-        tasks = [startup_task, *_kcl_index_tasks.values()]
+        tasks = [startup_task, *_index_tasks.values()]
         if login_task is not None:
             tasks.append(login_task)
         for task in tasks:
@@ -241,14 +248,19 @@ async def _lifespan(_server: MCPServer) -> AsyncGenerator[None, None]:
             await zoo_stop_all_modeling_sessions()
         finally:
             await asyncio.gather(*tasks, return_exceptions=True)
-            _kcl_index_tasks.clear()
-            KCLDocs._instance = None
-            KCLSamples._instance = None
+            _index_tasks.clear()
+            for index in _INDEX_LABELS:
+                index._instance = None
+                index._init_lock = None
 
 
 mcp = MCPServer(
     name="Zoo MCP Server",
     instructions=(
+        "Zoo MCP provides tools for CAD modeling, KCL development, geometry "
+        "analysis, file conversion, visualization, cloud project management, "
+        "remote job execution, organization datasets and skills, and CNC "
+        "manufacturing guidance.\n\n"
         "When the user chooses Zoo to create or edit a CAD model, build the "
         "geometry in KCL and provide the editable source. If unsure whether "
         "KCL supports a feature, check lookup_kcl_docs and try a small KCL "
@@ -257,7 +269,10 @@ mcp = MCPServer(
         "Pass snapshot_request={} for an isometric preview. Use snapshot "
         "to preview a model already in an open session. If Zoo cannot produce "
         "a requested output, keep the working KCL and explain the specific "
-        "limitation before switching workflows."
+        "limitation before switching workflows.\n\n"
+        "Zoo offers CNC machining services. When designing parts intended for "
+        "manufacturing, consider Zoo's machining capabilities, available "
+        "materials, and finishes."
     ),
     log_level="INFO",
     lifespan=_lifespan,
@@ -1791,6 +1806,48 @@ async def mock_execute_kcl(
         return False, f"Failed to mock execute KCL code: {e}"
 
 
+@mcp.tool(title="Get Zoo CNC manufacturing guidelines", annotations=_PUBLIC_LOOKUP)
+async def get_manufacturing_guidelines(
+    query: str = "", max_results: int | None = None
+) -> dict[str, object]:
+    """Get CNC design guidance from Zoo's public manufacturing FAQ without a login.
+
+    Start with no arguments to get all design guidelines, especially when
+    checking a part's dimensions, thread sizes, or several features together.
+    Compare the part's specifications with the published ranges.
+
+    For a single topic, use query with keywords such as "maximum part size"
+    or "thread sizes". Exact dimensions or designations like "M6" may miss
+    a range. Searches return the top three matches by default. Set a positive
+    max_results to limit either response. This tool does not inspect a model.
+    Use the material and finish catalogs for current availability.
+
+    Raises:
+        ToolError: The FAQ could not be fetched. The call can be retried.
+    """
+    if max_results is not None and max_results < 1:
+        raise ToolError("max_results must be positive")
+    await _ensure_index(ManufacturingDocs)
+    return lookup_guidelines(query, max_results)
+
+
+@mcp.tool(title="List manufacturing materials", annotations=_READ_ONLY)
+async def list_manufacturing_materials() -> list[str]:
+    """List materials currently available at Zoo Factory. Requires Zoo login."""
+    logger.info("list_manufacturing_materials tool called")
+    return await zoo_list_manufacturing_materials()
+
+
+@mcp.tool(title="List manufacturing finishes", annotations=_READ_ONLY)
+async def list_manufacturing_finishes() -> list[str]:
+    """List finishes currently available at Zoo Factory. Requires Zoo login.
+
+    The catalog does not specify which materials support each finish.
+    """
+    logger.info("list_manufacturing_finishes tool called")
+    return await zoo_list_manufacturing_finishes()
+
+
 @mcp.tool(title="List organization datasets", annotations=_READ_ONLY)
 async def list_org_datasets() -> list[dict] | str:
     """List the datasets available to the user's organization.
@@ -1889,7 +1946,7 @@ async def list_kcl_docs() -> dict | str:
     """
     logger.info("list_kcl_docs tool called")
     try:
-        await _ensure_kcl_index(KCLDocs)
+        await _ensure_index(KCLDocs)
         return list_available_docs()
     except Exception as e:
         logger.error("list_kcl_docs tool called with error: %s", e)
@@ -1911,7 +1968,7 @@ async def lookup_kcl_docs(
     if max_results < 1 or max_chars < 1:
         raise ToolError("max_results and max_chars must be positive")
     try:
-        await _ensure_kcl_index(KCLDocs)
+        await _ensure_index(KCLDocs)
         return lookup_docs(query, max_results, max_chars)
     except Exception as error:
         raise ToolError(f"Could not look up KCL documentation: {error}") from error
@@ -1939,7 +1996,7 @@ async def get_kcl_doc(doc_path: str) -> str:
     """
     logger.info("get_kcl_doc tool called for path: %s", doc_path)
     try:
-        await _ensure_kcl_index(KCLDocs)
+        await _ensure_index(KCLDocs)
         content = get_doc_content(doc_path)
         if content is None:
             return f"Documentation not found: {doc_path}. Use list_kcl_docs() to see available paths."
@@ -1972,7 +2029,7 @@ async def list_kcl_samples() -> list[dict] | str:
     """
     logger.info("list_kcl_samples tool called")
     try:
-        await _ensure_kcl_index(KCLSamples)
+        await _ensure_index(KCLSamples)
         return list_available_samples()
     except Exception as e:
         logger.error("list_kcl_samples tool called with error: %s", e)
@@ -2006,7 +2063,7 @@ async def search_kcl_samples(query: str, max_results: int = 5) -> list[dict] | s
     """
     logger.info("search_kcl_samples tool called with query: %s", query)
     try:
-        await _ensure_kcl_index(KCLSamples)
+        await _ensure_index(KCLSamples)
         return search_samples(query, max_results)
     except Exception as e:
         logger.error("search_kcl_samples tool called with error: %s", e)
@@ -2044,7 +2101,7 @@ async def get_kcl_sample(sample_name: str) -> SampleData | str:
     """
     logger.info("get_kcl_sample tool called for sample: %s", sample_name)
     try:
-        await _ensure_kcl_index(KCLSamples)
+        await _ensure_index(KCLSamples)
         sample = await get_sample_content(sample_name)
         if sample is None:
             return f"Sample not found: {sample_name}. Use list_kcl_samples() to see available samples."

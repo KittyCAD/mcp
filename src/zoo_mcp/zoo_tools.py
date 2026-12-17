@@ -4092,6 +4092,43 @@ async def zoo_snapshot(
     )
 
 
+@asynccontextmanager
+async def _manufacturing_catalog_client() -> AsyncGenerator[AsyncKittyCAD, None]:
+    """Provide an authenticated client and translate Factory catalog errors."""
+    try:
+        client = _new_zoo_client()
+    except ValueError as exc:
+        raise ZooMCPException(str(exc)) from exc
+
+    try:
+        async with client:
+            yield client
+    except KittyCADAPIError as exc:
+        raise ZooMCPException(
+            f"Could not load Zoo Factory catalog (HTTP {exc.status_code})."
+        ) from exc
+    except httpx.RequestError as exc:
+        raise ZooMCPException("Could not reach Zoo Factory. Try again later.") from exc
+    except ValueError as exc:
+        raise ZooMCPException("Zoo Factory returned an invalid catalog.") from exc
+
+
+@api_operation
+async def zoo_list_manufacturing_materials() -> list[str]:
+    """Return customer-visible Factory material names in catalog order."""
+    async with _manufacturing_catalog_client() as client:
+        materials = client.factory.get_user_factory_materials(limit=100)
+        return [material.name async for material in materials]
+
+
+@api_operation
+async def zoo_list_manufacturing_finishes() -> list[str]:
+    """Return customer-visible Factory finish names in catalog order."""
+    async with _manufacturing_catalog_client() as client:
+        finishes = client.factory.get_user_factory_finishes(limit=100)
+        return [finish.name async for finish in finishes]
+
+
 def _org_datasets_empty_or_raise(
     exc: KittyCADClientError,
 ) -> list[dict[str, str | None]]:

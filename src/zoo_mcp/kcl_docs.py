@@ -28,6 +28,7 @@ from zoo_mcp.utils.data_retrieval_utils import (
     ZOO_SITEMAP_URL,
     fetch_markdown,
     is_safe_path_component,
+    lookup_tokens,
 )
 
 # Doc identifiers look like "docs/kcl-lang/<page>" or
@@ -338,8 +339,8 @@ def _parse_doc(content: str) -> _ParsedDoc:
     if section.heading_source or section.blocks:
         sections.append(section)
     for section in sections:
-        section.heading_tokens = _lookup_tokens(section.heading)
-        section.tokens = _lookup_tokens(
+        section.heading_tokens = lookup_tokens(section.heading)
+        section.tokens = lookup_tokens(
             "\n".join(
                 [section.heading_source, *(block.text for block in section.blocks)]
             )
@@ -347,14 +348,10 @@ def _parse_doc(content: str) -> _ParsedDoc:
     return _ParsedDoc(
         title,
         sections,
-        _lookup_tokens(title),
+        lookup_tokens(title),
         set().union(*(section.heading_tokens for section in sections)),
-        _lookup_tokens(content),
+        lookup_tokens(content),
     )
-
-
-def _lookup_tokens(text: str) -> set[str]:
-    return set(re.findall(r"[a-z0-9]+", text.lower()))
 
 
 def _compact_block(block: _MarkdownBlock, budget: int, tokens: set[str]) -> str:
@@ -370,7 +367,7 @@ def _compact_block(block: _MarkdownBlock, budget: int, tokens: set[str]) -> str:
     kept: dict[int, str] = {}
     rows = sorted(
         enumerate(block.table_rows),
-        key=lambda item: (-len(tokens & _lookup_tokens(item[1])), item[0]),
+        key=lambda item: (-len(tokens & lookup_tokens(item[1])), item[0]),
     )
     for index, row in rows:
         if used + len(row) + 1 <= budget:
@@ -386,7 +383,7 @@ def lookup_docs(query: str, max_results: int = 3, max_chars: int = 3000) -> dict
     if max_results < 1 or max_chars < 1:
         raise ValueError("max_results and max_chars must be positive")
     query = query.strip().lower()
-    tokens = _lookup_tokens(query)
+    tokens = lookup_tokens(query)
     if not tokens:
         return {"results": [], "message": "Provide a symbol or documentation topic."}
 
