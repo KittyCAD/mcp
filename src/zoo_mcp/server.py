@@ -12,6 +12,7 @@ import sys
 import tempfile
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
+from copy import deepcopy
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from types import FrameType
@@ -97,7 +98,7 @@ from kittycad.models.ok_modeling_cmd_response import (
 )
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
-from mcp.types import CallToolResult, ImageContent, TextContent, ToolAnnotations
+from mcp.types import CallToolResult, ImageContent, TextContent, Tool, ToolAnnotations
 from pydantic import ConfigDict, Field, FiniteFloat, TypeAdapter, with_config
 
 from zoo_mcp import ZooMCPException, cloud_libraries, logger
@@ -254,7 +255,26 @@ async def _lifespan(_server: MCPServer) -> AsyncGenerator[None, None]:
                 index._init_lock = None
 
 
-mcp = MCPServer(
+class _ZooMCPServer(MCPServer[None]):
+    async def list_tools(self) -> list[Tool]:
+        tools = await super().list_tools()
+        for tool in tools:
+            # Claude's directory reads annotations.title. Several tools share
+            # the same behavior hints, so give each tool its own copy.
+            if tool.title and tool.annotations:
+                tool.annotations = tool.annotations.model_copy(
+                    update={"title": tool.title}
+                )
+
+            if tool.name == "submit_job_execution":
+                # Claude checks the parameter type without resolving $ref.
+                # Pydantic omits the redundant type when generating the schema.
+                tool.input_schema = deepcopy(tool.input_schema)
+                tool.input_schema["properties"]["submission"]["type"] = "object"
+        return tools
+
+
+mcp = _ZooMCPServer(
     name="Zoo MCP Server",
     instructions=(
         "Zoo MCP provides tools for CAD modeling, KCL development, geometry "
@@ -2177,6 +2197,7 @@ async def project_write_file(
 ) -> dict:
     """Write a file in a cloud:<uuid> project; its parent must exist.
 
+    Uses the Zoo Projects API (https://zoo.dev/docs/developer-tools/api/projects).
     Without encoding, bytes are written unchanged and strings use UTF-8.
     Explicit encoding applies to strings: utf-8 for text or base64 for binary
     data over JSON MCP transports. Replaces the file if present, including
@@ -2212,6 +2233,7 @@ async def project_mkdir(
 ) -> dict:
     """Create a cloud project directory using a zero-byte .empty file.
 
+    Uses the Zoo Projects API (https://zoo.dev/docs/developer-tools/api/projects).
     The parent must exist and the target must not exist. The visible .empty
     marker may remain after files are added. Default project limit: 256 MiB.
     Pass expected_revision from a read to reject stale edits, including changes
@@ -2235,6 +2257,7 @@ async def project_rm(
 ) -> dict:
     """Remove a cloud project file or directory recursively, without globbing.
 
+    Uses the Zoo Projects API (https://zoo.dev/docs/developer-tools/api/projects).
     Cannot remove the project root or main.kcl. Without expected_revision,
     conflicts remove the latest contents beneath the path, including new files.
     Default total uncompressed project limit: 256 MiB.
@@ -2308,6 +2331,7 @@ async def project_access(
 ) -> dict:
     """Get current project access capabilities for an existing path.
 
+    Uses the Zoo Projects API (https://zoo.dev/docs/developer-tools/api/projects).
     Requires a cloud:<uuid> project ID and the caller's Zoo credentials.
     Default total uncompressed project limit: 256 MiB.
     """
@@ -2339,6 +2363,7 @@ async def project_readdir(
 ) -> dict:
     """List immediate cloud directory children as {files: [metadata, ...]}.
 
+    Uses the Zoo Projects API (https://zoo.dev/docs/developer-tools/api/projects).
     Requires a cloud:<uuid> project ID. Includes the project revision for a
     subsequent mutation's expected_revision.
     Default total uncompressed project limit: 256 MiB.
@@ -2357,6 +2382,7 @@ async def project_read_file(
 ) -> dict:
     """Read a cloud project file as UTF-8 text or base64-encoded binary data.
 
+    Uses the Zoo Projects API (https://zoo.dev/docs/developer-tools/api/projects).
     Returns {contents: str, encoding: str, revision: str}. Downloads only the
     requested file from the current content revision. Generated previews such as
     thumbnail.png can change within that revision. Default total project limit:
