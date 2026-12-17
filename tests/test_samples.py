@@ -132,7 +132,7 @@ async def test_failed_later_page_does_not_cache_partial_index(httpx_mock: HTTPXM
 def initialized_docs(monkeypatch: pytest.MonkeyPatch) -> KCLDocs:
     docs = KCLDocs(docs={"docs/kcl-lang/functions": "# Functions"})
     monkeypatch.setattr(KCLDocs, "_instance", docs)
-    monkeypatch.setattr(server, "_kcl_index_tasks", {})
+    monkeypatch.setattr(server, "_index_tasks", {})
     return docs
 
 

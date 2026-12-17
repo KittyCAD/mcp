@@ -1,4 +1,4 @@
-"""Live integration tests for KCL docs and public Aquarium samples.
+"""Live integration tests for KCL docs, manufacturing guidance and public samples.
 
 These exercise real fetch + search/get paths against zoo.dev documentation
 and the Zoo public projects API.
@@ -17,6 +17,7 @@ from mcp.types import CallToolResult, InputRequiredResult, TextContent
 
 from zoo_mcp.kcl_docs import KCLDocs
 from zoo_mcp.kcl_samples import KCLSamples
+from zoo_mcp.manufacturing_docs import ManufacturingDocs
 from zoo_mcp.server import mcp
 from zoo_mcp.utils.data_retrieval_utils import ZOO_BASE_URL
 
@@ -66,6 +67,17 @@ async def real_samples():
         yield KCLSamples._instance
     finally:
         KCLSamples._instance = saved
+
+
+async def test_live_manufacturing_guidelines(monkeypatch: pytest.MonkeyPatch):
+    """Catch changes to the published FAQ structure and machining categories."""
+    monkeypatch.setattr(ManufacturingDocs, "_instance", None)
+    response = await mcp.call_tool(
+        "get_manufacturing_guidelines", arguments={"query": "tolerance"}
+    )
+    assert isinstance(response, CallToolResult) and response.structured_content
+    matches = response.structured_content["results"]
+    assert matches and matches[0]["answer"]
 
 
 # ---------------------------------------------------------------------------

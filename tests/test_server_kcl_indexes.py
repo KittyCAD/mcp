@@ -16,7 +16,7 @@ def reset_indexes(monkeypatch: pytest.MonkeyPatch):
     for index in (KCLDocs, KCLSamples):
         monkeypatch.setattr(index, "_instance", None)
         monkeypatch.setattr(index, "_init_lock", None)
-    monkeypatch.setattr(server, "_kcl_index_tasks", {})
+    monkeypatch.setattr(server, "_index_tasks", {})
     monkeypatch.setattr(server, "zoo_stop_all_modeling_sessions", AsyncMock())
     monkeypatch.setattr(server, "start_saved_login", Mock(return_value=None))
 
@@ -75,7 +75,7 @@ async def test_startup_and_retries_do_not_block_the_other_index(
 
             release_fetch.set()
             await asyncio.gather(
-                server._kcl_index_tasks[failed_index], return_exceptions=True
+                server._index_tasks[failed_index], return_exceptions=True
             )
             cached = await server.mcp.call_tool(healthy_tool, arguments={})
             assert isinstance(cached, CallToolResult)
@@ -91,7 +91,7 @@ async def test_startup_and_retries_do_not_block_the_other_index(
         finally:
             release_fetch.set()
 
-    assert not server._kcl_index_tasks
+    assert not server._index_tasks
     assert KCLDocs._instance is None
     assert KCLSamples._instance is None
 

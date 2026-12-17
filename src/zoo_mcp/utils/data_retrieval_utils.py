@@ -1,7 +1,7 @@
 """Shared path validation, text search, and zoo.dev fetching utilities.
 
 Provides path validation, URL fetching, and text extraction helpers used by
-both kcl_docs and kcl_samples modules.
+KCL documentation, samples, and manufacturing guidelines.
 """
 
 import posixpath
@@ -14,6 +14,11 @@ from zoo_mcp import logger
 
 ZOO_BASE_URL = "https://zoo.dev"
 ZOO_SITEMAP_URL = f"{ZOO_BASE_URL}/sitemap.xml"
+
+
+def lookup_tokens(text: str) -> set[str]:
+    """Split a documentation query or section into case-insensitive keywords."""
+    return set(re.findall(r"[a-z0-9]+", text.lower()))
 
 
 def is_safe_path_component(value: str, pattern: re.Pattern[str]) -> bool:

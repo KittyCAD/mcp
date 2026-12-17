@@ -16,6 +16,7 @@ dependencies = [
     "pillow>=13.0.0,<14.0",
     "pydantic>=2.11,<3",
     "pymongo>=4.6.0,<5.0",
+    "pyyaml>=6.0.2,<7",
     "requests>=2.32.5,<3",
     "requests-oauth2client>=1.8,<2",
     "trimesh<6.0",
