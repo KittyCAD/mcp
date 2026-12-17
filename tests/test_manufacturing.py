@@ -85,14 +85,40 @@ async def test_factory_catalog_requires_credentials(httpx_mock: HTTPXMock) -> No
 _FAQ = """
 pages:
   manufacturing:
+    - category: General Overview
+      questions:
+        - question: What can I make with Zoo Manufacturing?
+          answer: |-
+            We offer quick-turn CNC machining.
+
+            **Before you submit**
+
+            - Upload a STEP or KCL model.
+
+            - For threaded holes, attach a PDF showing the thread locations.
+
+            - Check that the part fits the 12”x12”x6” work space.
+
+            - Use a minimum corner radius of 1/16”.
+              Pocket depth must not exceed 2”.
+
+            - Use drilled holes at least 1/16” wide and at most five diameters deep.
+
+            - Check tool access. Inaccessible overhangs and enclosed voids cannot be machined.
     - category: Capabilities and Limitations
       questions:
+        - question: How large can my part be?
+          answer: The maximum part size is 12 by 12 by 6 inches.
+        - question: Can you machine sharp inside corners?
+          answer: The internal corner radius depends on pocket depth and tool access.
         - question: What tolerance should I design for?
           answer: Standard tolerance is ±0.005 inch. Add requests in job submission notes.
         - question: How thin can walls be?
           answer: Wall thickness depends on wall height and tolerance.
     - category: Holes and Threads
       questions:
+        - question: How deep can a drilled hole be?
+          answer: Maximum drilling depth is five times the diameter.
         - question: Which thread sizes are available?
           answer: Metric M2 through M12.
     - category: Materials and Finishes
@@ -133,7 +159,15 @@ async def test_guidelines_list_public_faq_without_login(
     assert isinstance(result, CallToolResult) and result.structured_content
     guide = result.structured_content
     assert guide["source"] == "https://zoo.dev/manufacturing#faq"
-    assert len(guide["results"]) == 4
+    assert len(guide["results"]) == 8
+    overview = guide["results"][0]
+    assert overview["question"] == "What can I make with Zoo Manufacturing?"
+    answer = overview["answer"]
+    assert "12”x12”x6” work space" in answer
+    assert "minimum corner radius of 1/16”." in answer
+    assert "Pocket depth must not exceed 2”." in answer
+    assert "drilled holes at least 1/16” wide and at most five diameters deep" in answer
+    assert "Inaccessible overhangs and enclosed voids cannot be machined." in answer
     assert guide["results"][-1]["answer"] == "Aluminum."
     assert isinstance(limited, CallToolResult) and limited.structured_content
     assert limited.structured_content["results"] == guide["results"][:1]
@@ -163,8 +197,11 @@ async def test_guideline_search_ranking_scope_and_cache(httpx_mock: HTTPXMock) -
     assert (await search("wall thickness"))[0]["question"] == "How thin can walls be?"
     assert (await search("thread sizes"))[0]["answer"] == "Metric M2 through M12."
     assert (await search("material"))[0]["answer"] == "Aluminum."
-    assert await search("cost") == []
-    assert await search("submission") == []
+    for query in ("maximum pocket depth", "overhangs", "enclosed voids"):
+        (overview,) = await search(query, 1)
+        assert overview["question"] == "What can I make with Zoo Manufacturing?"
+    for query in ("quick-turn", "submit", "upload", "PDF", "cost", "submission"):
+        assert await search(query) == []
     (request,) = httpx_mock.get_requests()
     assert "authorization" not in request.headers
 

@@ -7,17 +7,23 @@ from typing import ClassVar
 
 import httpx
 import yaml
+from markdown_it import MarkdownIt
 
 from zoo_mcp import ctx, logger
 from zoo_mcp.utils.data_retrieval_utils import ZOO_BASE_URL, fetch_url, lookup_tokens
 
 _SOURCE = f"{ZOO_BASE_URL}/manufacturing#faq"
 _STOP_WORDS = lookup_tokens("a an the what is are for can how do i my you to of")
+_OVERVIEW = "General Overview"
 _CATEGORIES = {
+    _OVERVIEW,
     "Capabilities and Limitations",
     "Holes and Threads",
     "Materials and Finishes",
 }
+_SUBMISSION = re.compile(
+    r"\b(submit\w*|submission\w*|quotes?|upcharge|orders?)\b", re.IGNORECASE
+)
 
 
 @dataclass
@@ -57,12 +63,30 @@ class ManufacturingDocs:
                     cls._instance = cls(answers)
 
 
+def _extract_overview_guidance(answer: str) -> str:
+    """Keep the machining bullets in the mixed "Before you submit" checklist."""
+    lines = answer.splitlines()
+    bullets = []
+    for token in MarkdownIt().parse(answer):
+        if token.type != "list_item_open" or token.level != 1 or not token.map:
+            continue
+        start, end = token.map
+        bullet = "\n".join(lines[start:end]).strip()
+        if _SUBMISSION.search(bullet) or re.search(
+            r"\b(upload\w*|attach\w*|files?|pdfs?)\b", bullet, re.IGNORECASE
+        ):
+            continue
+        bullets.append(bullet)
+    return "\n\n".join(bullets)
+
+
 def _parse_faq(text: str) -> dict[str, str]:
     """Read the same question and Markdown answer pairs as the website."""
     categories = yaml.safe_load(text)["pages"]["manufacturing"]
     answers = {}
     for category in categories:
-        if category["category"] not in _CATEGORIES:
+        name = category["category"]
+        if name not in _CATEGORIES:
             continue
         for entry in category["questions"]:
             question, answer = entry["question"], entry["answer"]
@@ -73,14 +97,14 @@ def _parse_faq(text: str) -> dict[str, str]:
                 or "supply my own" in question.lower()
             ):
                 continue
+            if name == _OVERVIEW:
+                if guidance := _extract_overview_guidance(answer):
+                    answers[question] = guidance
+                continue
             # A few design answers end with instructions unrelated to machining.
             sentences = []
             for sentence in re.split(r"(?<=[.!?])(?=\s)", answer):
-                if re.search(
-                    r"\b(submit\w*|submission\w*|quotes?|upcharge|orders?)\b",
-                    sentence,
-                    re.IGNORECASE,
-                ):
+                if _SUBMISSION.search(sentence):
                     break
                 sentences.append(sentence)
             if guidance := "".join(sentences).strip():
