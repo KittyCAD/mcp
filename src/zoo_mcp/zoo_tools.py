@@ -1766,8 +1766,8 @@ class ExecutionStageEvent:
     steps: tuple[ExecutionStep, ...] = field(default=(), hash=False)
 
 
-_execution_stage_event_buffer: ContextVar[list[ExecutionStageEvent] | None] = (
-    ContextVar("execution_stage_event_buffer", default=None)
+_execution_stage_event_buffers: ContextVar[tuple[list[ExecutionStageEvent], ...]] = (
+    ContextVar("execution_stage_event_buffers", default=())
 )
 
 
@@ -1776,16 +1776,17 @@ def capture_execution_stage_events(
     *,
     propagate: bool = False,
 ) -> Generator[list[ExecutionStageEvent], None, None]:
-    """Collect stage events, optionally forwarding them to an enclosing capture."""
+    """Collect stage events, including those emitted by child tasks.
+
+    With propagate=True, enclosing captures receive each event as it is emitted.
+    """
     events: list[ExecutionStageEvent] = []
-    token = _execution_stage_event_buffer.set(events)
+    parents = _execution_stage_event_buffers.get() if propagate else ()
+    token = _execution_stage_event_buffers.set((*parents, events))
     try:
         yield events
     finally:
-        _execution_stage_event_buffer.reset(token)
-        parent = _execution_stage_event_buffer.get()
-        if propagate and parent is not None:
-            parent.extend(events)
+        _execution_stage_event_buffers.reset(token)
 
 
 def _report_execution_stage_event(
@@ -1801,8 +1802,7 @@ def _report_execution_stage_event(
     event = ExecutionStageEvent(
         operation, stage, outcome, elapsed, attempts, error_family, tuple(steps)
     )
-    events = _execution_stage_event_buffer.get()
-    if events is not None:
+    for events in _execution_stage_event_buffers.get():
         events.append(event)
     logger.info(
         "KCL execution operation=%s stage=%s outcome=%s elapsed_seconds=%.3f "

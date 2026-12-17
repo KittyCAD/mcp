@@ -743,7 +743,10 @@ async def test_transient_retries_reuse_preflight_and_captured_input(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("phase", ["mock", "real"])
-async def test_cancellation_cleans_up_captured_project(monkeypatch, tmp_path, phase):
+@pytest.mark.parametrize("propagate", [False, True])
+async def test_cancellation_cleans_up_captured_project(
+    monkeypatch, tmp_path, phase, propagate
+):
     source = tmp_path / "main.kcl"
     source.write_text("x = 1")
     entered = asyncio.Event()
@@ -761,8 +764,10 @@ async def test_cancellation_cleans_up_captured_project(monkeypatch, tmp_path, ph
     )
     real = AsyncMock(side_effect=wait)
     mock_bindings(monkeypatch, mock, real)
-    with zoo_tools.capture_execution_stage_events() as events:
-        task = asyncio.create_task(zoo_tools.zoo_execute_kcl(kcl_path=source))
+    with zoo_tools.capture_execution_stage_events() as outer:
+        with zoo_tools.capture_execution_stage_events(propagate=propagate) as events:
+            task = asyncio.create_task(zoo_tools.zoo_execute_kcl(kcl_path=source))
+        # The task retains the inner capture after its caller leaves that scope.
         try:
             await asyncio.wait_for(entered.wait(), timeout=1)
         finally:
@@ -771,6 +776,7 @@ async def test_cancellation_cleans_up_captured_project(monkeypatch, tmp_path, ph
                 await task
     assert not captured[0].parent.exists()
     assert events[-1].outcome == "cancelled"
+    assert outer == (events if propagate else [])
     if phase == "mock":
         real.assert_not_called()
 
