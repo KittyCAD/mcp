@@ -42,11 +42,32 @@ async def _check_existing_tools(client: Client) -> None:
     assert client.instructions
     assert client.instructions == mcp.instructions
     tools = await client.list_tools()
-    assert {tool.name for tool in tools.tools} == {
-        tool.name for tool in await mcp.list_tools()
-    }
+    catalog = {tool.name: tool for tool in tools.tools}
+    assert catalog.keys() == {tool.name for tool in await mcp.list_tools()}
     for tool in tools.tools:
         assert tool.title and tool.title.strip(), tool.name
+        assert tool.annotations and tool.annotations.title == tool.title, tool.name
+
+    schema = catalog["submit_job_execution"].input_schema
+    submission = schema["properties"]["submission"]
+    assert submission["type"] == "object"
+    assert submission["$ref"] == "#/$defs/ExecutionSubmission"
+    assert schema["$defs"]["ExecutionSubmission"]["type"] == submission["type"]
+
+    for name in (
+        "project_access",
+        "project_read_file",
+        "project_readdir",
+        "project_mkdir",
+        "project_rm",
+        "project_write_file",
+    ):
+        description = catalog[name].description
+        assert (
+            description
+            and "https://zoo.dev/docs/developer-tools/api/projects" in description
+        ), name
+
     result = await client.call_tool("format_kcl", {"kcl_code": "x=1"})
     assert isinstance(result, CallToolResult)
     assert not result.is_error
