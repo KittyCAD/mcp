@@ -254,6 +254,10 @@ async def _lifespan(_server: MCPServer) -> AsyncGenerator[None, None]:
 mcp = MCPServer(
     name="Zoo MCP Server",
     instructions=(
+        "Zoo MCP provides tools for CAD modeling, KCL development, geometry "
+        "analysis, file conversion, visualization, cloud project management, "
+        "remote job execution, organization datasets and skills, and CNC "
+        "manufacturing guidance.\n\n"
         "When the user chooses Zoo to create or edit a CAD model, build the "
         "geometry in KCL and provide the editable source. If unsure whether "
         "KCL supports a feature, check lookup_kcl_docs and try a small KCL "
