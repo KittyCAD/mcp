@@ -35,6 +35,7 @@ import aiofiles
 import bson
 import httpx
 import kcl
+import msgpack
 import trimesh
 from kittycad import AsyncKittyCAD
 from pydantic import ValidationError
@@ -175,6 +176,7 @@ from zoo_mcp.api_call_events import (
     capture_api_call_events as capture_api_call_events,  # noqa: PLC0414 -- public re-export
 )
 from zoo_mcp.client_config import get_client_config
+from zoo_mcp.interference import MAX_BYTES, analyze_interference
 from zoo_mcp.sketch_execution import current_sketch_execution
 from zoo_mcp.utils.image_utils import create_image_collage, resize_image
 from zoo_mcp.utils.kcl_project import (
@@ -3147,6 +3149,20 @@ async def _exec_kcl_project(
     files: list[dict[str, str | list[int]]],
 ) -> Path:
     """Execute a KCL project through the server-side websocket protocol."""
+    graph = await _exec_kcl_graph(ws, entrypoint, files, _Deadline())
+    with NamedTemporaryFile(
+        mode="w", delete=False, suffix=".json", encoding="utf-8"
+    ) as output:
+        json.dump(graph, output)
+        return Path(output.name)
+
+
+async def _exec_kcl_graph(
+    ws: ClientConnection,
+    entrypoint: str,
+    files: list[dict[str, str | list[int]]],
+    deadline: _Deadline,
+) -> dict:
     request_id = str(uuid4())
     request = {
         "type": "exec_kcl_project",
@@ -3158,7 +3174,6 @@ async def _exec_kcl_project(
     }
     # Bounded by what is left of the whole call rather than per read, so the
     # frames skipped below cannot keep the loop alive indefinitely.
-    deadline = _Deadline()
     await _send_modeling_frame(
         ws,
         json.dumps(request),
@@ -3198,11 +3213,102 @@ async def _exec_kcl_project(
         if not isinstance(artifact_graph, dict):
             raise ZooMCPException("KCL project execution returned no artifact graph")
 
-        with NamedTemporaryFile(
-            mode="w", delete=False, suffix=".json", encoding="utf-8"
-        ) as artifact_graph_file:
-            json.dump(artifact_graph, artifact_graph_file)
-            return Path(artifact_graph_file.name)
+        return artifact_graph
+
+
+async def _interference_export(ws: ClientConnection, deadline: _Deadline) -> bytes:
+    command_id = str(uuid4())
+    command = {
+        "type": "modeling_cmd_req",
+        "cmd_id": command_id,
+        "cmd": {
+            "type": "export3d",
+            "entity_ids": [],
+            "format": {
+                "type": "gltf",
+                "storage": "embedded",
+                "presentation": "compact",
+                "include_uuids": True,
+            },
+        },
+    }
+    await _send_modeling_frame(ws, json.dumps(command), deadline, "glTF export")
+    while True:
+        raw, response = await _recv_modeling_raw_frame(ws, deadline, "glTF export")
+        if response is None and isinstance(raw, bytes):
+            response = msgpack.unpackb(raw, raw=False)
+            if isinstance(response, dict) and isinstance(
+                response.get("request_id"), bytes
+            ):
+                response["request_id"] = str(UUID(bytes=response["request_id"]))
+        if not isinstance(response, dict) or _skip_unrelated_modeling_failure(
+            response, (command_id,)
+        ):
+            continue
+        if response.get("request_id") != command_id:
+            continue
+        payload = response.get("resp", {})
+        if response.get("success") is not True or payload.get("type") != "export":
+            raise ZooMCPException("Unexpected interference export response")
+        files = payload["data"]["files"]
+        if len(files) != 1 or not files[0]["name"].endswith(".gltf"):
+            raise ZooMCPException("Expected one embedded glTF file")
+        contents = files[0]["contents"]
+        if isinstance(contents, str):
+            return base64.b64decode(
+                contents + "=" * (-len(contents) % 4), altchars=b"-_", validate=True
+            )
+        if isinstance(contents, (bytes, list)):
+            return bytes(contents)
+        raise ZooMCPException("Invalid glTF contents")
+
+
+@api_operation
+async def zoo_check_interference(
+    path: Path | str,
+    body_ids: list[str] | None = None,
+    against_ids: list[str] | None = None,
+    tolerance_mm: float = 0.001,
+    expected_revision: str | None = None,
+) -> dict:
+    """Execute and export privately. Never replace or consume a modeling session."""
+    if not Path(path).is_dir() and Path(path).suffix != ".kcl":
+        raise ZooMCPException("Expected a KCL file or project directory")
+    project = await asyncio.to_thread(load_kcl_project, path)
+    if sum(map(len, project.files.values())) > MAX_BYTES:
+        raise ZooMCPException("Project exceeds 64 MiB")
+    if expected_revision is not None and expected_revision != project.fingerprint():
+        raise ZooMCPException("Stale revision. Rerun on the current project.")
+    deadline = _Deadline()
+    try:
+        async with asyncio.timeout(deadline.remaining):
+            async with _new_zoo_client() as client:
+                ws = await _open_modeling_websocket(client, max_size=2 * MAX_BYTES)
+                try:
+                    graph = await _exec_kcl_graph(
+                        ws,
+                        project.entrypoint,
+                        [
+                            {"path": name, "contents": list(data)}
+                            for name, data in project.files.items()
+                        ],
+                        deadline,
+                    )
+                    gltf = await _interference_export(ws, deadline)
+                finally:
+                    await ws.close()
+            return await asyncio.to_thread(
+                analyze_interference,
+                gltf,
+                project=project,
+                artifact_graph=graph,
+                body_ids=body_ids,
+                against_ids=against_ids,
+                tolerance_mm=tolerance_mm,
+                expected_revision=expected_revision,
+            )
+    except TimeoutError as error:
+        raise _modeling_timeout(deadline, "interference analysis") from error
 
 
 @dataclass
@@ -3277,7 +3383,9 @@ class _StartingModelingSession:
 _modeling_session: _ModelingSession | _StartingModelingSession | None = None
 
 
-async def _open_modeling_websocket(client: AsyncKittyCAD) -> ClientConnection:
+async def _open_modeling_websocket(
+    client: AsyncKittyCAD, *, max_size: int | None = None
+) -> ClientConnection:
     """Open the async modeling transport using an async client's credentials.
 
     KittyCAD 1.5.0's generated ``AsyncModelingAPI.modeling_commands_ws``
@@ -3312,7 +3420,7 @@ async def _open_modeling_websocket(client: AsyncKittyCAD) -> ClientConnection:
         websocket_url,
         additional_headers=client.get_headers(),
         close_timeout=120,
-        max_size=None,
+        max_size=max_size,
         ssl=websocket_ssl,
     )
 

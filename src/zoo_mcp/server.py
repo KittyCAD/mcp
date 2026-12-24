@@ -157,6 +157,7 @@ from zoo_mcp.zoo_tools import (
     zoo_calculate_mass,
     zoo_calculate_surface_area,
     zoo_calculate_volume,
+    zoo_check_interference,
     zoo_convert_cad_file,
     zoo_create_cloud_project,
     zoo_evaluate_kcl,
@@ -1801,6 +1802,28 @@ async def lint_and_fix_kcl(
             return f"Successfully linted and fixed KCL code at: {kcl_path}", lints
     except Exception as e:
         return f"There was an error linting and fixing the KCL: {e}", []
+
+
+@mcp.tool(title="Check solid interference", annotations=_READ_ONLY)
+async def check_interference(
+    path: str,
+    body_ids: list[str] | None = None,
+    against_ids: list[str] | None = None,
+    tolerance_mm: float = 0.001,
+    expected_revision: str | None = None,
+) -> dict[str, object]:
+    """Screen a KCL file or project directory for solid interference without modifying it.
+
+    Omit both ID lists for all exported mesh occurrences. Use returned body_ids
+    for pairs within one group, or add against_ids for cross-group pairs. Pass
+    the returned revision as expected_revision when reusing IDs. The default
+    ambiguity guard is 0.001 mm. Volumes are approximate mm³. Contact and
+    near-tolerance cases are ambiguous. Never infer exact clearance or a clean
+    assembly from a partial, selected or stale result. Rerun after edits.
+    """
+    return await zoo_check_interference(
+        path, body_ids, against_ids, tolerance_mm, expected_revision
+    )
 
 
 @mcp.tool(title="Check KCL with mock execution", annotations=_READ_ONLY)
