@@ -128,6 +128,29 @@ ZOO_API_TOKEN="your_api_key_here" ./zoo-mcp-linux-x86_64
 ```
 > The binaries are not code-signed, so macOS Gatekeeper and Windows SmartScreen may warn on first run.
 
+## Checking solid interference
+
+Call `check_interference` with `{"path":"assembly/main.kcl"}` to screen all
+pairs of exported mesh occurrences. The tool runs a fresh private Engine
+execution and leaves active modeling sessions and project files untouched.
+For focused checks, use the returned `revision` as `expected_revision` and
+pass IDs from `bodies` in `body_ids`. Add `against_ids` to compare two groups.
+Overlapping groups exclude self-pairs and repeated pairs.
+
+The result includes world bounds in mm, optional entrypoint byte ranges,
+and per-pair mesh estimates. `overlap` includes containment and reports
+approximate mm³. `separated` is a mesh screen, without an exact CAD gap.
+The default 0.001 mm guard flags possible contact, tiny gaps and thin
+intersections as `ambiguous`. Tessellation error can exceed the guard.
+A mesh node is one occurrence, so bodies combined into a single exported
+mesh cannot be checked against each other. IDs are specific to the captured
+geometry. Rerun after edits.
+
+`complete` refers only to the requested pairs. Ambiguous, uncheckable or
+skipped pairs prevent a complete result. Beyond 512 pairs the tool returns
+an inventory for smaller selections. Scenes above 256 occurrences, 500,000
+triangles or 64 MiB of embedded glTF are rejected.
+
 ## Integrations
 
 The server can be used as is by [running the server](#running-the-server) or importing directly into your python code.
