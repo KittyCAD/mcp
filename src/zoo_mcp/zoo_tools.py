@@ -232,6 +232,7 @@ SUPPORTED_EXTS = {fmt.value for fmt in FileImportFormat} | _EXT_ALIASES.keys()
 # the conversations driving these tools, so a stalled engine surfaces as a
 # retryable error instead of an abandoned request.
 MODELING_COMMAND_TIMEOUT = 300.0
+SNAPSHOT_TIMEOUT = 120.0
 MODELING_VIDEO_RESOLUTION = 1024
 
 # Large file-analysis requests are asynchronous. Leave enough headroom under
@@ -2106,8 +2107,15 @@ async def _collect_session_snapshots(
             for (index, view_name, _), image in zip(views, images, strict=True):
                 completed[index] = (view_name, image)
 
-    for zoom, views in batches.items():
-        await capture(views, zoom)
+    # Share one deadline across zoom batches and individual view retries.
+    try:
+        async with asyncio.timeout(SNAPSHOT_TIMEOUT):
+            for zoom, views in batches.items():
+                await capture(views, zoom)
+    except TimeoutError:
+        inspection.snapshot_errors["timeout"] = (
+            f"Snapshot rendering timed out after {SNAPSHOT_TIMEOUT:g}s"
+        )
 
     images: list[bytes] = []
     for index in sorted(completed):

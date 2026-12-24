@@ -406,6 +406,39 @@ async def test_failed_single_snapshot_is_not_retried(snapshot_capture, empty_res
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(("seconds", "status"), [(70, "partial"), (121, "failed")])
+async def test_snapshot_batches_share_deadline(
+    monkeypatch, snapshot_capture, seconds, status
+):
+    session, _ = snapshot_capture
+    loop = asyncio.get_running_loop()
+    now = loop.time
+    monkeypatch.setattr(
+        loop, "time", lambda: now() + seconds * session.snapshots.await_count
+    )
+
+    async def render(_format, options, *, zoom):
+        await asyncio.sleep(0.01)
+        return [b"jpeg"] * len(options)
+
+    session.snapshots.side_effect = render
+    monkeypatch.setattr(zoo_tools, "_open_kcl_session", AsyncMock(return_value=session))
+    result = await zoo_tools.zoo_evaluate_kcl(
+        kcl_code="x = 1",
+        snapshot_request=zoo_tools.KclSnapshotRequest(_snapshot_views("mixed")),
+    )
+
+    assert result.ok
+    assert session.calls == ["close"]
+    assert session.snapshots.await_count == (2 if status == "partial" else 1)
+    assert result.inspection.rendered_snapshots_status == status
+    assert result.inspection.rendered_snapshot == (
+        b"jpeg|jpeg" if status == "partial" else None
+    )
+    assert "120s" in result.inspection.snapshot_errors["timeout"]
+
+
+@pytest.mark.asyncio
 async def test_cancelled_snapshot_batch_does_not_retry_views(snapshot_capture):
     session, _created = snapshot_capture
     session.snapshots.side_effect = asyncio.CancelledError()
