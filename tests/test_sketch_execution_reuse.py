@@ -10,7 +10,7 @@ from zoo_mcp import ZooMCPException, zoo_tools
 from zoo_mcp.sketch_execution import current_sketch_execution, reuse_sketch_execution
 
 SKETCHES = """
-@settings(defaultLengthUnit = mm, kclVersion = 2.0)
+@settings(defaultLengthUnit = mm, kclVersion = 3.0)
 
 profile = sketch(on = YZ) {
   edge = line(start = [var 2mm, var 8mm], end = [var 5mm, var 7mm])

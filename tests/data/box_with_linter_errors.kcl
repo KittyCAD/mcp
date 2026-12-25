@@ -1,6 +1,6 @@
 // A 25x25x50 box
 // Snake-case identifiers intentionally exercise the naming lints.
-@settings(defaultLengthUnit = mm, kclVersion = 2.0)
+@settings(defaultLengthUnit = mm, kclVersion = 3.0)
 
 box_width = 25mm
 box_depth = 25mm

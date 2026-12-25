@@ -1366,7 +1366,7 @@ async def test_get_sketch_constraint_status_under_constrained_code(
 @pytest.mark.asyncio
 async def test_get_sketch_constraint_status_over_constrained_code():
     kcl_code = """
-@settings(defaultLengthUnit = mm, kclVersion = 2.0)
+@settings(defaultLengthUnit = mm, kclVersion = 3.0)
 
 sketch(on = YZ) {
   line1 = line(start = [var 2mm, var 8mm], end = [var 5mm, var 7mm])
@@ -1421,7 +1421,7 @@ async def test_get_sketch_constraint_status_error():
 
 
 SKETCH_VISUALIZER_KCL = """
-@settings(defaultLengthUnit = mm, kclVersion = 2.0)
+@settings(defaultLengthUnit = mm, kclVersion = 3.0)
 
 s1 = sketch(on = YZ) {
   line1 = line(start = [var 2mm, var 8mm], end = [var 5mm, var 7mm])
@@ -1544,7 +1544,7 @@ async def test_visualize_sketch_recovers_from_original_project(
   return profile
 }
 """)
-    source = '@settings(kclVersion = 2.0)\nimport makeProfile from "helper.kcl"\npart = makeProfile()\n'
+    source = '@settings(kclVersion = 3.0)\nimport makeProfile from "helper.kcl"\npart = makeProfile()\n'
     path = tmp_path / "main.kcl"
     path.write_text(source)
     (tmp_path / "project.toml").write_text('[settings.modeling]\nbase_unit = "mm"\n')
@@ -1637,8 +1637,8 @@ async def test_visualize_sketch_path_ignores_downstream_execution_error(
     tmp_path: Path,
 ):
     project_code = SKETCH_VISUALIZER_WITH_DOWNSTREAM_ERROR_KCL.replace(
-        "@settings(defaultLengthUnit = mm, kclVersion = 2.0)",
-        '@settings(defaultLengthUnit = mm, kclVersion = 2.0)\n\nimport startX from "helper.kcl"',
+        "@settings(defaultLengthUnit = mm, kclVersion = 3.0)",
+        '@settings(defaultLengthUnit = mm, kclVersion = 3.0)\n\nimport startX from "helper.kcl"',
         1,
     ).replace(
         "coincident([line1.start, [2mm, 8mm]])",
@@ -1721,7 +1721,7 @@ export fn makeProfile(@height) {
 """)
     path = tmp_path / "main.kcl"
     path.write_text("""
-@settings(kclVersion = 2.0)
+@settings(kclVersion = 3.0)
 import makeProfile from "helpers.kcl"
 first = makeProfile(6.5mm)
 second = makeProfile(10.5mm)

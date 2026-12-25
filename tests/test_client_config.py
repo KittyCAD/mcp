@@ -222,7 +222,7 @@ async def test_explicit_config_reaches_native_kcl_without_environment_changes(
     monkeypatch.setenv("ZOO_HOST", "http://127.0.0.1:1")
     before = (os.environ["ZOO_API_TOKEN"], os.environ["ZOO_HOST"])
     base_url, requests = modeling_api
-    code = "@settings(kclVersion = 2.0)\nvalue = 1"
+    code = "@settings(kclVersion = 3.0)\nvalue = 1"
     path = tmp_path / "main.kcl"
     path.write_text(code)
 
