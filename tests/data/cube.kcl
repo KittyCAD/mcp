@@ -1,4 +1,4 @@
-@settings(defaultLengthUnit = mm, kclVersion = 2.0)
+@settings(defaultLengthUnit = mm, kclVersion = 3.0)
 
 // Define the dimensions of the cube
 cubeSize = 10mm

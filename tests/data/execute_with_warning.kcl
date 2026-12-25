@@ -1,7 +1,7 @@
 // Produces a warning-level compilation issue from the production engine:
 // unioning two solids that do not overlap is non-fatal but reported as a
 // warning ("The bodies in this union had no overlap").
-@settings(defaultLengthUnit = mm, kclVersion = 2.0)
+@settings(defaultLengthUnit = mm, kclVersion = 3.0)
 
 sketchA = sketch(on = XY) {
   perimeter = circle(center = [var 0mm, var 0mm], start = [var 5mm, var 0mm])

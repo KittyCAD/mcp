@@ -1,7 +1,7 @@
 // Bench function library, adapted from the current Aquarium sample:
 // https://zoo.dev/aquarium/bench
 
-@settings(defaultLengthUnit = mm, kclVersion = 2.0)
+@settings(defaultLengthUnit = mm, kclVersion = 3.0)
 
 export dividerThickness = 4mm
 connectorInradius = 1.2mm
