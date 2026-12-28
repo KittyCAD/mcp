@@ -1,5 +1,5 @@
 [build-system]
-requires = ["uv_build>=0.13.1,<0.14"]
+requires = ["uv_build>=0.13.1,<0.15"]
 build-backend = "uv_build"
 
 [project]
@@ -85,5 +85,5 @@ dev = [
     "requests-mock>=1.12,<2",
     "ruff==0.17.7",
     "ty",
-    "uv-build>=0.13.1,<0.14",
+    "uv-build>=0.13.1,<0.15",
 ]
