@@ -6,7 +6,7 @@
 //
 // One-screw wall hanger
 // Single printed hanger with thick arm, screw bore, and deep triangular web.
-@settings(defaultLengthUnit = mm, kclVersion = 2.0)
+@settings(defaultLengthUnit = mm, kclVersion = 3.0)
 
 plateThickness = 10mm
 plateHeight = 116mm
