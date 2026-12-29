@@ -2672,7 +2672,7 @@ async def test_list_and_search_org_dataset_live():
         )
         matches = _meta_result(search_response)
         assert isinstance(matches, list)
-        expected_path = "00_cube.SLDPRT"
+        expected_path = "cube.SLDPRT"
         assert any(match["source_file_path"] == expected_path for match in matches), (
             f"Semantic search did not return {expected_path}"
         )
