@@ -44,6 +44,7 @@ from PIL import Image as PILImage
 
 import zoo_mcp
 import zoo_mcp.zoo_tools
+from zoo_mcp.client_config import ZooClientConfig, use_client_config
 from zoo_mcp.kcl_docs import KCLDocs
 from zoo_mcp.kcl_samples import KCLSamples, SampleMetadata
 from zoo_mcp.server import mcp
@@ -2642,15 +2643,15 @@ async def test_search_org_dataset_semantic_error(
 @pytest.mark.asyncio
 @pytest.mark.flaky(reruns=3, reruns_delay=1)
 @pytest.mark.skipif(
-    not os.environ.get("ZOO_DATASET_TOKEN"),
-    reason="ZOO_DATASET_TOKEN not set",
+    not os.environ.get("ZOO_DEV_DATASET_CI_TOKEN"),
+    reason="ZOO_DEV_DATASET_CI_TOKEN not set",
 )
-async def test_list_and_search_org_dataset_live(monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setenv("ZOO_HOST", "https://api.dev.zoo.dev")
-    dev_client = AsyncKittyCAD(token=os.environ["ZOO_DATASET_TOKEN"])
-    monkeypatch.setattr(zoo_mcp.zoo_tools, "AsyncKittyCAD", lambda **kwargs: dev_client)
-
-    try:
+async def test_list_and_search_org_dataset_live():
+    config = ZooClientConfig(
+        token=os.environ["ZOO_DEV_DATASET_CI_TOKEN"],
+        base_url="https://api.dev.zoo.dev",
+    )
+    with use_client_config(config):
         list_response = await mcp.call_tool("list_org_datasets", arguments={})
         datasets = _meta_result(list_response)
         assert isinstance(datasets, list)
@@ -2671,9 +2672,7 @@ async def test_list_and_search_org_dataset_live(monkeypatch: pytest.MonkeyPatch)
         )
         matches = _meta_result(search_response)
         assert isinstance(matches, list)
-        expected_path = "00_cube.SLDPRT"
+        expected_path = "cube.SLDPRT"
         assert any(match["source_file_path"] == expected_path for match in matches), (
             f"Semantic search did not return {expected_path}"
         )
-    finally:
-        await dev_client.aclose()

@@ -103,6 +103,7 @@ from pydantic import ConfigDict, Field, FiniteFloat, TypeAdapter, with_config
 
 from zoo_mcp import ZooMCPException, cloud_libraries, logger
 from zoo_mcp.auth import LoginError, auth_command, start_saved_login
+from zoo_mcp.client_config import get_client_config
 from zoo_mcp.execution_jobs import (
     ArtifactImage,
     ExecutionError,
@@ -132,7 +133,11 @@ from zoo_mcp.kcl_samples import (
     list_available_samples,
     search_samples,
 )
-from zoo_mcp.manufacturing_docs import ManufacturingDocs, lookup_guidelines
+from zoo_mcp.manufacturing_docs import (
+    ManufacturingDocs,
+    catalog_topics,
+    lookup_guidelines,
+)
 from zoo_mcp.utils.async_utils import run_blocking
 from zoo_mcp.utils.image_utils import (
     encode_image,
@@ -290,9 +295,9 @@ mcp = _ZooMCPServer(
         "to preview a model already in an open session. If Zoo cannot produce "
         "a requested output, keep the working KCL and explain the specific "
         "limitation before switching workflows.\n\n"
-        "Zoo offers CNC machining services. When designing parts intended for "
-        "manufacturing, consider Zoo's machining capabilities, available "
-        "materials, and finishes."
+        "Zoo offers CNC machining services. Use get_manufacturing_guidelines "
+        "for design limits. For current availability, call "
+        "list_manufacturing_materials or list_manufacturing_finishes directly."
     ),
     log_level="INFO",
     lifespan=_lifespan,
@@ -1826,6 +1831,40 @@ async def mock_execute_kcl(
         return False, f"Failed to mock execute KCL code: {e}"
 
 
+async def _catalog_guidelines(
+    topics: set[str], max_results: int | None
+) -> dict[str, object]:
+    """Keep live, authenticated catalog answers out of the shared FAQ index."""
+    catalogs = [
+        ("material", "materials", zoo_list_manufacturing_materials),
+        ("finish", "finishes", zoo_list_manufacturing_finishes),
+    ]
+    requested = [(name, load) for topic, name, load in catalogs if topic in topics]
+    source = "Zoo Factory API"
+    try:
+        get_client_config()
+    except ValueError:
+        tools = " and ".join(f"list_manufacturing_{name}" for name, _ in requested)
+        return {
+            "source": source,
+            "results": [],
+            "message": f"Sign in to Zoo and use {tools} for current availability.",
+        }
+
+    results = []
+    for name, load in requested[:max_results]:
+        entries = await load()
+        results.append(
+            {
+                "question": f"What {name} are available?",
+                "answer": ", ".join(entries)
+                if entries
+                else f"No {name} are currently listed.",
+            }
+        )
+    return {"source": source, "results": results}
+
+
 @mcp.tool(title="Get Zoo CNC manufacturing guidelines", annotations=_PUBLIC_LOOKUP)
 async def get_manufacturing_guidelines(
     query: str = "", max_results: int | None = None
@@ -1840,13 +1879,17 @@ async def get_manufacturing_guidelines(
     or "thread sizes". Exact dimensions or designations like "M6" may miss
     a range. Searches return the top three matches by default. Set a positive
     max_results to limit either response. This tool does not inspect a model.
-    Use the material and finish catalogs for current availability.
+    For current availability, use list_manufacturing_materials or
+    list_manufacturing_finishes directly. Catalog-only queries here also use
+    the Factory API and require Zoo login.
 
     Raises:
-        ToolError: The FAQ could not be fetched. The call can be retried.
+        ToolError: The FAQ or requested Factory catalog could not be fetched.
     """
     if max_results is not None and max_results < 1:
         raise ToolError("max_results must be positive")
+    if topics := catalog_topics(query):
+        return await _catalog_guidelines(topics, max_results)
     await _ensure_index(ManufacturingDocs)
     return lookup_guidelines(query, max_results)
 
