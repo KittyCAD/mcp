@@ -82,6 +82,67 @@ async def test_factory_catalog_requires_credentials(httpx_mock: HTTPXMock) -> No
     assert not httpx_mock.get_requests()
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("query", "limit", "catalogs"),
+    [
+        ("What materials can I choose?", None, ["materials"]),
+        ("available finishes", None, ["finishes"]),
+        ("Materials and finishes", None, ["materials", "finishes"]),
+        ("materials and finishes", 1, ["materials"]),
+    ],
+)
+async def test_catalog_guidelines_skip_faq(
+    httpx_mock: HTTPXMock, query: str, limit: int | None, catalogs: list[str]
+) -> None:
+    for catalog in catalogs:
+        httpx_mock.add_response(
+            url=f"https://api.example.test/user/factory/{catalog}?limit=100",
+            json={"items": [{"name": f"Live {catalog}"}]},
+        )
+    result = await mcp.call_tool(
+        "get_manufacturing_guidelines", arguments={"query": query, "max_results": limit}
+    )
+    assert isinstance(result, CallToolResult) and result.structured_content
+    assert result.structured_content["source"] == "Zoo Factory API"
+    assert [item["answer"] for item in result.structured_content["results"]] == [
+        f"Live {catalog}" for catalog in catalogs
+    ]
+    assert ManufacturingDocs._instance is None
+    assert not server._index_tasks
+
+
+@pytest.mark.asyncio
+async def test_catalog_guidelines_without_login_do_not_fetch_faq(
+    httpx_mock: HTTPXMock,
+) -> None:
+    with use_client_config(ZooClientConfig("")):
+        result = await mcp.call_tool(
+            "get_manufacturing_guidelines", arguments={"query": "material"}
+        )
+    assert isinstance(result, CallToolResult) and result.structured_content
+    assert not result.structured_content["results"]
+    assert "list_manufacturing_materials" in result.structured_content["message"]
+    assert not httpx_mock.get_requests()
+
+
+@pytest.mark.asyncio
+async def test_catalog_guidelines_never_fall_back_to_cached_availability(
+    httpx_mock: HTTPXMock,
+) -> None:
+    httpx_mock.add_response(url="https://zoo.dev/faqs.yaml", text=_FAQ)
+    await mcp.call_tool("get_manufacturing_guidelines", arguments={})
+    httpx_mock.add_response(
+        url="https://api.example.test/user/factory/finishes?limit=100",
+        status_code=403,
+        json={"message": "private details"},
+    )
+    with pytest.raises(ToolError, match="HTTP 403"):
+        await mcp.call_tool(
+            "get_manufacturing_guidelines", arguments={"query": "finishes"}
+        )
+
+
 _FAQ = """
 pages:
   manufacturing:
@@ -125,6 +186,10 @@ pages:
       questions:
         - question: What materials can I choose?
           answer: Aluminum.
+        - question: What finishes are available?
+          answer: Polished.
+        - question: What are the types of aluminum?
+          answer: Choose 6061 for general-purpose parts.
     - category: Pricing Billing and Payment
       questions:
         - question: What does aluminum cost?
@@ -168,7 +233,9 @@ async def test_guidelines_list_public_faq_without_login(
     assert "Pocket depth must not exceed 2”." in answer
     assert "drilled holes at least 1/16” wide and at most five diameters deep" in answer
     assert "Inaccessible overhangs and enclosed voids cannot be machined." in answer
-    assert guide["results"][-1]["answer"] == "Aluminum."
+    assert guide["results"][-1]["answer"] == "Choose 6061 for general-purpose parts."
+    answers = {item["answer"] for item in guide["results"]}
+    assert answers.isdisjoint({"Aluminum.", "Polished."})
     assert isinstance(limited, CallToolResult) and limited.structured_content
     assert limited.structured_content["results"] == guide["results"][:1]
     (request,) = httpx_mock.get_requests()
@@ -196,7 +263,8 @@ async def test_guideline_search_ranking_scope_and_cache(httpx_mock: HTTPXMock) -
         ]
     assert (await search("wall thickness"))[0]["question"] == "How thin can walls be?"
     assert (await search("thread sizes"))[0]["answer"] == "Metric M2 through M12."
-    assert (await search("material"))[0]["answer"] == "Aluminum."
+    (alloy,) = await search("aluminum material")
+    assert alloy["answer"] == "Choose 6061 for general-purpose parts."
     for query in ("maximum pocket depth", "overhangs", "enclosed voids"):
         (overview,) = await search(query, 1)
         assert overview["question"] == "What can I make with Zoo Manufacturing?"

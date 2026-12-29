@@ -1,4 +1,4 @@
-"""Search the design sections of the public Zoo manufacturing FAQ."""
+"""Separate Factory catalog requests from public CNC design guidance."""
 
 import asyncio
 import re
@@ -14,6 +14,10 @@ from zoo_mcp.utils.data_retrieval_utils import ZOO_BASE_URL, fetch_url, lookup_t
 
 _SOURCE = f"{ZOO_BASE_URL}/manufacturing#faq"
 _STOP_WORDS = lookup_tokens("a an the what is are for can how do i my you to of")
+_CATALOG_QUALIFIERS = lookup_tokens(
+    "and or which available availability choose offer list current currently "
+    "zoo factory manufacturing cnc surface"
+)
 _OVERVIEW = "General Overview"
 _CATEGORIES = {
     _OVERVIEW,
@@ -95,6 +99,7 @@ def _parse_faq(text: str) -> dict[str, str]:
             if (
                 "delivery time" in question.lower()
                 or "supply my own" in question.lower()
+                or catalog_topics(question)
             ):
                 continue
             if name == _OVERVIEW:
@@ -118,6 +123,12 @@ def _keywords(text: str) -> set[str]:
         re.sub(r"(?<=sh)es$|(?<=ss)es$|(?<!s)s$", "", word)
         for word in lookup_tokens(text) - _STOP_WORDS
     }
+
+
+def catalog_topics(query: str) -> set[str]:
+    """Recognize catalog-only questions and leave design searches in the FAQ."""
+    topics = _keywords(query) - _CATALOG_QUALIFIERS
+    return topics if topics <= {"material", "finish"} else set()
 
 
 def lookup_guidelines(
