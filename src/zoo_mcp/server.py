@@ -5,7 +5,6 @@ import base64
 import binascii
 import json
 import math
-import os
 import shutil
 import signal
 import sys
@@ -101,7 +100,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolResult, ImageContent, TextContent, Tool, ToolAnnotations
 from pydantic import ConfigDict, Field, FiniteFloat, TypeAdapter, with_config
 
-from zoo_mcp import ZooMCPException, cloud_libraries, logger
+from zoo_mcp import ZooMCPException, cloud_libraries, logger, project_artifacts
 from zoo_mcp.auth import LoginError, auth_command, start_saved_login
 from zoo_mcp.execution_jobs import (
     ArtifactImage,
@@ -134,6 +133,7 @@ from zoo_mcp.kcl_samples import (
 )
 from zoo_mcp.manufacturing_docs import ManufacturingDocs, lookup_guidelines
 from zoo_mcp.utils.async_utils import run_blocking
+from zoo_mcp.utils.file_utils import publish_exclusive
 from zoo_mcp.utils.image_utils import (
     encode_image,
     save_image_bytes_to_disk,
@@ -423,11 +423,7 @@ def _save_execution_artifact(source: Path, destination: Path) -> None:
         with source.open("rb") as input_file, temporary.open("wb") as output:
             shutil.copyfileobj(input_file, output, length=65536)
         try:
-            if sys.platform == "win32":
-                # Windows rename is exclusive and also works on volumes without hard links.
-                os.rename(temporary, destination)
-            else:
-                os.link(temporary, destination)
+            publish_exclusive(temporary, destination)
         except FileExistsError:
             raise ExecutionError("The download destination already exists.") from None
 
@@ -2157,10 +2153,11 @@ async def list_cloud_projects(
     limit: CloudLimit = 20,
     page_token: str | None = None,
 ) -> dict:
-    """Browse cloud projects and return cloud:<uuid> project_id values for filesystem tools.
+    """Browse cloud projects and return cloud:<uuid> project_id values.
 
     Use library_id alone or scope/unassigned without library_id. Keep filters
     unchanged while continuing with next_page as page_token.
+    Use an item's revision as version_id to list artifacts for that saved version.
     """
     try:
         return await cloud_libraries.list_cloud_projects(
@@ -2184,6 +2181,33 @@ async def search_cloud_projects(
         return await cloud_libraries.search_cloud_projects(query, library_id, limit)
     except ZooMCPException as exc:
         raise ToolError(str(exc)) from exc
+
+
+mcp.add_tool(
+    project_artifacts.list_project_artifacts,
+    title="List saved project artifacts",
+    annotations=_READ_ONLY,
+)
+mcp.add_tool(
+    project_artifacts.get_project_artifact,
+    title="Get saved project artifact metadata",
+    annotations=_READ_ONLY,
+)
+mcp.add_tool(
+    project_artifacts.download_project_artifact,
+    title="Download a saved project artifact",
+    annotations=_WRITE,
+)
+mcp.add_tool(
+    project_artifacts.create_project_artifacts,
+    title="Publish saved project artifacts",
+    annotations=ToolAnnotations(
+        read_only_hint=False,
+        destructive_hint=False,
+        idempotent_hint=False,
+        open_world_hint=True,
+    ),
+)
 
 
 @mcp.tool(title="Write a cloud project file", annotations=_DESTRUCTIVE_WRITE)

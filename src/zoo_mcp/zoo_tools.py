@@ -4445,6 +4445,15 @@ def project_file_contents(contents: bytes | str) -> dict[str, str]:
     }
 
 
+def parse_cloud_project_id(project_id: str) -> UUID:
+    if not project_id.startswith("cloud:"):
+        raise ZooMCPException("project_id must have the cloud: prefix")
+    try:
+        return UUID(project_id.removeprefix("cloud:"))
+    except ValueError as exc:
+        raise ZooMCPException("project_id must contain a cloud project UUID") from exc
+
+
 class ProjectFileSystem:
     """Authenticated filesystem operations on one existing cloud project.
 
@@ -4460,14 +4469,7 @@ class ProjectFileSystem:
         *,
         expected_revision: str | None = None,
     ):
-        if not project_id.startswith("cloud:"):
-            raise ZooMCPException("project_id must have the cloud: prefix")
-        try:
-            self.id = UUID(project_id.removeprefix("cloud:"))
-        except ValueError as exc:
-            raise ZooMCPException(
-                "project_id must contain a cloud project UUID"
-            ) from exc
+        self.id = parse_cloud_project_id(project_id)
         if (
             not isinstance(max_project_bytes, int)
             or isinstance(max_project_bytes, bool)
