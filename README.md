@@ -219,12 +219,6 @@ KCL sources. Filenames preserve project-relative paths, including subdirectories
 These public tools do not require an API token. The `multipleFiles` field in
 list/search results is a hint until the project has been downloaded.
 
-Use `list_manufacturing_materials` and `list_manufacturing_finishes` for current
-Zoo Factory availability. Both tools read the authenticated Factory API.
-`get_manufacturing_guidelines` uses the same API for catalog-only questions
-such as "available finishes". CNC design guidance, including machining limits
-and material selection advice, comes from the public FAQ and needs no login.
-
 `execute_kcl` runs mock execution before real execution and returns separate
 `mock_preflight` and `real_execution` objects.
 Each contains `status` (`succeeded`, `failed`, or `not_run`), `message`, and
