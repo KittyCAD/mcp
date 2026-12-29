@@ -299,6 +299,9 @@ def _parse_doc(content: str) -> _ParsedDoc:
                     child.map is not None
                     and child.map[1] - child.map[0] == child.content.count("\n") + 2
                     and (not child.content or child.content.endswith("\n"))
+                    # A final empty quote line can have the same source map
+                    # and content as a closing fence. Check the source too.
+                    and lines[child.map[1] - 1].rstrip().endswith(child.markup)
                 )
                 for child in code
             )
