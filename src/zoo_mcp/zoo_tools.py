@@ -3121,9 +3121,8 @@ async def zoo_mock_execute_kcl(
         as warnings. Warning-only outcomes remain successful and include their
         rendered diagnostics in the message.
     """
-    _check_kcl_code_or_path(kcl_code, kcl_path)
-
     try:
+        _check_kcl_code_or_path(kcl_code, kcl_path)
         result, _ = await _mock_execution_stage(kcl_code, kcl_path)
         return result.status == "succeeded", _execution_result_message(result)
     except Exception as e:
