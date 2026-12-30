@@ -622,13 +622,17 @@ async def test_session_is_evicted_when_its_websocket_dies(
     assert isinstance(zoo_tools._modeling_session, zoo_tools._ModelingSession)
     zoo_tools._modeling_session.artifact_graph_paths.add(artifact_graph_path)
 
-    with pytest.raises(ZooMCPException, match="no longer connected"):
+    with pytest.raises(ZooMCPException, match="no longer connected") as error:
         async with zoo_tools._modeling_websocket(session_id):
             raise ConnectionClosedError(None, None)
 
+    for tool in ("start_modeling_session", "execute_kcl", "import_cad_file"):
+        assert tool in str(error.value)
     assert zoo_tools._modeling_session is None
     assert not artifact_graph_path.exists()
-    with pytest.raises(ZooMCPException, match="Unknown modeling session"):
+    with pytest.raises(
+        ZooMCPException, match="Unknown modeling session.*get_modeling_sessions"
+    ):
         async with zoo_tools._modeling_websocket(session_id):
             pass
 
@@ -1414,6 +1418,7 @@ async def test_unmatched_frames_consume_the_budget_instead_of_resetting_it(
     assert "entity index" in message
     assert "300s" in message
     assert "waited 300.0s" in message
+    assert "start_modeling_session" in message
 
 
 @pytest.mark.asyncio

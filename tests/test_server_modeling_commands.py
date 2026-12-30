@@ -92,6 +92,23 @@ async def test_modeling_tools_are_registered():
 
 
 @pytest.mark.asyncio
+async def test_session_recovery_and_entity_lookup_guidance():
+    descriptions = {t.name: t.description or "" for t in await mcp.list_tools()}
+    assert "get_modeling_sessions" in (mcp.instructions or "")
+    start = descriptions["start_modeling_session"]
+    assert "get_modeling_sessions" in start
+    assert "hosted" in start and "inactivity" in start
+    recovery = descriptions["get_modeling_sessions"]
+    for tool in ("start_modeling_session", "execute_kcl", "import_cad_file"):
+        assert tool in recovery
+
+    children = descriptions["entity_get_all_child_uuids"]
+    assert "entity_get_parent_id" in children
+    assert "face" in children and "operation ID" in children
+    assert "entity_get_all_child_uuids" in descriptions["entity_get_parent_id"]
+
+
+@pytest.mark.asyncio
 async def test_get_modeling_sessions_tool(monkeypatch: pytest.MonkeyPatch):
     get_modeling_sessions = MagicMock(return_value=["session-id"])
     monkeypatch.setattr(server, "zoo_get_modeling_sessions", get_modeling_sessions)
