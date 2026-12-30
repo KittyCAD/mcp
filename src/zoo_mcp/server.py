@@ -296,6 +296,11 @@ mcp = _ZooMCPServer(
         "to preview a model already in an open session. If Zoo cannot produce "
         "a requested output, keep the working KCL and explain the specific "
         "limitation before switching workflows.\n\n"
+        "After reconnecting or an unknown session error, call "
+        "get_modeling_sessions. Hosted sessions can expire while idle. "
+        "If the list is empty, call start_modeling_session and reload the "
+        "scene with execute_kcl or import_cad_file. Use entity IDs from "
+        "the current scene.\n\n"
         "Zoo offers CNC machining services. Use get_manufacturing_guidelines "
         "for design limits. For current availability, call "
         "list_manufacturing_materials or list_manufacturing_finishes directly."
@@ -669,7 +674,9 @@ async def execute_kcl(
 
     Running in an existing session resets its scene, executes the project, and
     saves the artifact graph to a temporary JSON file. The tool returns that
-    path. Local execution skips the artifact graph and can have large network
+    path. Use entity IDs from the new graph for subsequent queries. An
+    operation ID such as an extrusion may have no corresponding scene entity.
+    Local execution skips the artifact graph and can have large network
     overhead depending on the model.
 
     Args:
@@ -978,16 +985,15 @@ async def evaluate_kcl(
 async def start_modeling_session() -> str:
     """Open an empty CPU modeling session for subsequent tools.
 
-    Only one modeling session can be open at a time. Stop the current session
-    before starting another. If one is already open, or is still connecting,
-    this fails with an error naming that session's ID so it can be stopped.
+    Call get_modeling_sessions first, especially after reconnecting. Zoo's
+    hosted service can retire the worker after 30 minutes of inactivity.
+    Only one session can be open per worker. If a session is open or still
+    connecting, the error identifies it. Reuse an existing session for the
+    same scene or stop it before starting another.
 
-    The server does not expire sessions after an idle or lifetime timeout.
-    Callers are responsible for tracking and enforcing their desired timeout.
-
-    Pass the returned session_id to execute_kcl to populate the scene, then
-    reuse it with modeling query, selection, and highlight tools.
-    Stop the session explicitly with stop_modeling_session when finished.
+    Pass the returned session_id to execute_kcl or import_cad_file to load
+    the scene, then reuse it for snapshots and queries. Call
+    stop_modeling_session when finished.
 
     Returns:
         str: The session ID to pass to session-aware modeling tools.
@@ -1000,10 +1006,13 @@ async def start_modeling_session() -> str:
 async def get_modeling_sessions() -> list[str]:
     """List modeling sessions owned by the current MCP server process.
 
-    Use this to recover the active session ID after reconnecting to a server
-    process. A restarted server has no sessions. The current implementation
-    supports at most one session, but the list return type allows future
-    support for multiple sessions.
+    Call after reconnecting or an unknown session error. Reuse the returned
+    session_id if it holds the intended scene. A server restart, hosted worker
+    idle expiry, or engine disconnect can discard the session.
+
+    If the list is empty, call start_modeling_session, then execute_kcl or
+    import_cad_file with the new session_id. Refresh entity IDs from the
+    reloaded scene before retrying a query.
 
     Returns:
         list[str]: Active modeling session IDs, currently empty or one item.
@@ -1511,11 +1520,16 @@ async def entity_get_all_child_uuids(
     entity_id: UUID,
     session_id: str,
 ) -> EntityGetAllChildUuids:
-    """Get all child UUIDs belonging to an entity.
+    """Get all child UUIDs belonging to a scene entity.
+
+    To list a solid's children from a face, call entity_get_parent_id with
+    the face UUID and pass the returned entity_id here in the same session.
+    An extrusion operation ID from the artifact graph may fail with
+    "No such entity exists".
 
     Args:
-        entity_id: Entity UUID, typically obtained from an artifact graph.
-        session_id: A modeling session populated by execute_kcl.
+        entity_id: Parent entity UUID in the current scene.
+        session_id: The session containing that entity.
 
     Returns:
         EntityGetAllChildUuids: All child entity UUIDs.
@@ -1563,12 +1577,15 @@ async def entity_get_parent_id(
 ) -> EntityGetParentId:
     """Get the UUID of an entity's parent.
 
+    For a face, pass the returned entity_id to entity_get_all_child_uuids
+    to list the parent solid's children in the same session.
+
     Args:
-        entity_id: Entity UUID, typically obtained from an artifact graph.
-        session_id: A modeling session populated by execute_kcl.
+        entity_id: Child entity UUID, such as a face from the latest artifact graph.
+        session_id: The session containing that entity.
 
     Returns:
-        EntityGetParentId: The parent entity's UUID.
+        EntityGetParentId: The parent UUID in entity_id.
     """
     logger.info("entity_get_parent_id tool called")
     return (

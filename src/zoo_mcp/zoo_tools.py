@@ -3440,8 +3440,9 @@ async def zoo_start_modeling_session() -> str:
         # blocked by a start whose handshake is hung, can stop it.
         raise ZooMCPException(
             f"A modeling session is already open or starting "
-            f"('{_modeling_session.session_id}'); "
-            "stop it before starting another"
+            f"('{_modeling_session.session_id}'). "
+            "Call get_modeling_sessions to find an active session. "
+            "Use stop_modeling_session if you need to close it or cancel the start."
         )
     _modeling_session = starting
 
@@ -3498,12 +3499,25 @@ def zoo_get_modeling_sessions() -> list[str]:
     return [_modeling_session.session_id]
 
 
+def _unknown_modeling_session(session_id: str) -> ZooMCPException:
+    return ZooMCPException(
+        f"Unknown modeling session '{session_id}'. "
+        "Call get_modeling_sessions to check for an active session."
+    )
+
+
+_RELOAD_SCENE = (
+    "Call start_modeling_session, then reload the scene with execute_kcl "
+    "or import_cad_file using the new session_id. Use fresh entity IDs."
+)
+
+
 @api_operation
 async def zoo_stop_modeling_session(session_id: str) -> None:
     global _modeling_session
 
     if _modeling_session is None or _modeling_session.session_id != session_id:
-        raise ZooMCPException(f"Unknown modeling session '{session_id}'")
+        raise _unknown_modeling_session(session_id)
     session = _modeling_session
     _modeling_session = None
 
@@ -3587,7 +3601,7 @@ async def _modeling_websocket(
         not isinstance(active_session, _ModelingSession)
         or active_session.session_id != session_id
     ):
-        raise ZooMCPException(f"Unknown modeling session '{session_id}'")
+        raise _unknown_modeling_session(session_id)
     session = active_session
 
     # Session state has no awaits around its reads and writes, while this lock
@@ -3596,7 +3610,7 @@ async def _modeling_websocket(
         try:
             await _stop_idle_modeling_reader(session)
             if _modeling_session is not session:
-                raise ZooMCPException(f"Unknown modeling session '{session_id}'")
+                raise _unknown_modeling_session(session_id)
             with _capture_session_ids(session):
                 yield session.websocket
         except ZooMCPTimeoutError:
@@ -3620,7 +3634,7 @@ async def _modeling_websocket(
             await _discard_modeling_websocket(session, abort=True)
             raise ZooMCPException(
                 f"Modeling session '{session_id}' is no longer connected "
-                f"({error}); start a new session"
+                f"({error}). {_RELOAD_SCENE}"
             ) from error
         finally:
             if _modeling_session is session:
@@ -3655,7 +3669,7 @@ async def _execute_resolved_kcl_project(
             or _modeling_session.session_id != session_id
         ):
             path.unlink(missing_ok=True)
-            raise ZooMCPException(f"Unknown modeling session '{session_id}'")
+            raise _unknown_modeling_session(session_id)
         _modeling_session.artifact_graph_paths.add(path)
         return path
 
@@ -3795,8 +3809,8 @@ def _modeling_timeout(deadline: _Deadline, description: str) -> ZooMCPTimeoutErr
     return ZooMCPTimeoutError(
         f"The modeling engine did not complete {description} within "
         f"{deadline.timeout:g}s (waited {deadline.elapsed:.1f}s). The modeling "
-        "session was closed; start a new one and retry, and simplify or shrink "
-        "the input if it fails again."
+        f"session was closed. {_RELOAD_SCENE} "
+        "Simplify or shrink the input if it fails again."
     )
 
 
