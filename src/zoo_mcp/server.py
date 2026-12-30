@@ -129,6 +129,7 @@ from zoo_mcp.kcl_docs import (
 from zoo_mcp.kcl_samples import (
     KCLSamples,
     SampleData,
+    SamplePage,
     get_sample_content,
     list_available_samples,
     search_samples,
@@ -2070,30 +2071,29 @@ async def get_kcl_doc(doc_path: str) -> str:
 
 
 @mcp.tool(title="List public KCL samples", annotations=_PUBLIC_LOOKUP)
-async def list_kcl_samples() -> list[dict] | str:
-    """List all available KCL sample projects.
+async def list_kcl_samples(
+    limit: Annotated[int, Field(strict=True, ge=1, le=100)] = 20,
+    page_token: str | None = None,
+) -> SamplePage:
+    """Browse public Aquarium projects in project ID order.
 
-    Returns the public Aquarium projects from the Zoo API. Each sample
-    demonstrates a CAD modeling technique or creates a particular 3D model.
+    Use search_kcl_samples for a specific topic. To continue browsing, pass
+    next_page as page_token until next_page is null.
+
+    Args:
+        limit: Number of samples per page, from 1 to 100 (default 20).
+        page_token: Continuation from the previous page. Omit for the first page.
 
     Returns:
-        list[dict]: List of sample information, each containing:
-            - name: The public project ID (use with get_kcl_sample)
-            - title: Human-readable title
-            - description: Brief description of what the sample creates
-            - multipleFiles: Whether the sample contains multiple KCL files.
-              Best-effort hint only. The public listing doesn't expose file
-              counts, so this is ``False`` for any sample that has not yet
-              been fetched via get_kcl_sample. Call get_kcl_sample if you
-              need a reliable answer.
-
-    Raises:
-        ToolError: The sample index could not be fetched; the call can be retried.
+        result contains each sample's name (the project ID for get_kcl_sample),
+        title, description, and multipleFiles. The listing has no file counts,
+        so multipleFiles is false until get_kcl_sample downloads the project.
+        next_page is the continuation token or null on the final page.
     """
     logger.info("list_kcl_samples tool called")
     try:
         await _ensure_index(KCLSamples)
-        return list_available_samples()
+        return list_available_samples(limit, page_token)
     except Exception as e:
         logger.error("list_kcl_samples tool called with error: %s", e)
         raise ToolError(f"There was an error listing KCL samples: {e}") from e

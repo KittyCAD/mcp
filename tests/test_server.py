@@ -2360,13 +2360,17 @@ async def live_samples_index():
 @pytest.mark.xdist_group(name="samples")
 @pytest.mark.asyncio
 async def test_list_kcl_samples(live_samples_index):
-    """Test that list_kcl_samples returns sample information."""
+    """Text and structured clients both receive the samples and continuation."""
     response = await mcp.call_tool("list_kcl_samples", arguments={})
     inner_list = _content_list(response)
-    assert len(inner_list) > 0, "Should have samples in the list"
+    assert len(inner_list) == 1
+    page = json.loads(inner_list[0].text)
+    assert isinstance(response, CallToolResult)
+    assert page == response.structured_content
+    assert page["next_page"] is None
+    assert [s["name"] for s in page["result"]] == sorted(live_samples_index.manifest)
 
-    # Parse first result and check structure
-    first_result = json.loads(inner_list[0].text)
+    first_result = page["result"][0]
     assert "name" in first_result
     assert "title" in first_result
     assert "description" in first_result

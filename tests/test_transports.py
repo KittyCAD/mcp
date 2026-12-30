@@ -30,7 +30,10 @@ kcl_samples._fetch_index_from_api = AsyncMock(side_effect=[
     kcl_samples.KCLSamples(manifest={
         "public-project": kcl_samples.SampleMetadata(
             title="Gear", description="A gear", multipleFiles=False
-        )
+        ),
+        "second-project": kcl_samples.SampleMetadata(
+            title="Fan", description="A fan", multipleFiles=False
+        ),
     }),
 ])
 """
@@ -100,10 +103,17 @@ async def test_sample_fetch_failure_is_a_retryable_mcp_tool_error():
             and "Temporary Aquarium outage" in content.text
             for content in failed.content
         )
-        recovered = await client.call_tool("list_kcl_samples", {})
+        recovered = await client.call_tool("list_kcl_samples", {"limit": 1})
         assert not recovered.is_error
         assert recovered.structured_content is not None
         assert recovered.structured_content["result"][0]["name"] == "public-project"
+        token = recovered.structured_content["next_page"]
+        assert token
+        last = await client.call_tool("list_kcl_samples", {"page_token": token})
+        assert not last.is_error
+        assert last.structured_content is not None
+        assert last.structured_content["result"][0]["name"] == "second-project"
+        assert last.structured_content["next_page"] is None
 
 
 @pytest.mark.asyncio

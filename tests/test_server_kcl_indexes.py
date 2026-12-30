@@ -69,7 +69,7 @@ async def test_startup_and_retries_do_not_block_the_other_index(
             assert isinstance(first.content[0], TextContent)
             result = json.loads(first.content[0].text)
             if unavailable == "docs":
-                assert result["name"] == "public-project"
+                assert result["result"][0]["name"] == "public-project"
             else:
                 assert result["kcl-lang"] == [path]
 
