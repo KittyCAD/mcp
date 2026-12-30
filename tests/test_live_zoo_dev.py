@@ -243,10 +243,10 @@ async def test_live_lookup_all_kcl_functions(real_docs):
 @pytest.mark.xdist_group(name="live-samples")
 async def test_live_list_kcl_samples(real_samples):
     response = await mcp.call_tool("list_kcl_samples", arguments={})
-    inner = _content_list(response)
-    assert len(inner) > 10, "expected many samples in the live aquarium index"
+    listed = _meta_result(response)
+    assert len(listed) == min(20, len(real_samples.manifest))
 
-    first = json.loads(inner[0].text)
+    first = listed[0]
     assert {"name", "title", "description", "multipleFiles"} <= set(first.keys())
 
 
@@ -271,7 +271,7 @@ async def test_live_search_kcl_samples_gear(real_samples):
 async def test_live_get_kcl_sample_from_listing(real_samples):
     """Fetch the first sample from the live listing and check its files."""
     listing = await mcp.call_tool("list_kcl_samples", arguments={})
-    listed = [json.loads(tc.text) for tc in _content_list(listing)]
+    listed = _meta_result(listing)
     assert listed, "no samples listed"
 
     name = listed[0]["name"]

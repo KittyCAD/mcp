@@ -70,6 +70,56 @@ def samples_index(monkeypatch: pytest.MonkeyPatch) -> KCLSamples:
 
 
 @pytest.mark.asyncio
+async def test_sample_pages_cover_the_index_once(samples_index: KCLSamples):
+    samples_index.manifest = {
+        f"sample-{i:03}": SampleMetadata(
+            title="Gear", description="Shared title", multipleFiles=False
+        )
+        for i in reversed(range(43))
+    }
+
+    async def page(**arguments):
+        response = await server.mcp.call_tool("list_kcl_samples", arguments=arguments)
+        assert isinstance(response, CallToolResult)
+        assert not response.is_error
+        assert len(response.content) == 1
+        assert isinstance(response.content[0], TextContent)
+        data = json.loads(response.content[0].text)
+        assert data == response.structured_content
+        return data
+
+    first = await page()
+    assert len(first["result"]) == 20
+    assert first["next_page"]
+    second = await page(page_token=first["next_page"], limit=3)
+    assert len(second["result"]) == 3
+    assert second["next_page"]
+    assert await page(page_token=first["next_page"], limit=3) == second
+    last = await page(page_token=second["next_page"])
+    assert len(last["result"]) == 20
+    assert last["next_page"] is None
+    results = first["result"] + second["result"] + last["result"]
+    assert [item["name"] for item in results] == sorted(samples_index.manifest)
+    assert await page(limit=100) == {"result": results, "next_page": None}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("limit", [0, -1, 101, True, "5"])
+async def test_invalid_sample_page_size_is_rejected_before_fetch(limit):
+    with pytest.raises(ToolError, match="limit"):
+        await server.mcp.call_tool("list_kcl_samples", arguments={"limit": limit})
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("token", ["", "unknown", _OTHER_ID])
+async def test_invalid_sample_token_is_recoverable(
+    samples_index: KCLSamples, token: str
+):
+    with pytest.raises(ToolError, match="page_token.*Restart"):
+        await server.mcp.call_tool("list_kcl_samples", arguments={"page_token": token})
+
+
+@pytest.mark.asyncio
 async def test_index_follows_all_pages_without_credentials(
     httpx_mock: HTTPXMock, monkeypatch: pytest.MonkeyPatch
 ):
@@ -125,7 +175,7 @@ async def test_failed_later_page_does_not_cache_partial_index(httpx_mock: HTTPXM
     with pytest.raises(KittyCADServerError):
         await KCLSamples.initialize()
     assert KCLSamples._instance is None
-    assert kcl_samples.list_available_samples() == []
+    assert kcl_samples.list_available_samples() == {"result": [], "next_page": None}
 
 
 @pytest.fixture
@@ -232,7 +282,9 @@ async def test_concurrent_tools_share_an_index_retry(
             assert not result.is_error
             assert len(result.content) == 1
             assert isinstance(result.content[0], TextContent)
-            assert json.loads(result.content[0].text)["name"] == _PROJECT_ID
+            assert (
+                json.loads(result.content[0].text)["result"][0]["name"] == _PROJECT_ID
+            )
         assert attempts == 2
         assert KCLDocs.get() is initialized_docs
     finally:
@@ -327,7 +379,7 @@ async def test_get_sample_downloads_and_caches_kcl_files(
             ]
         ),
     )
-    assert kcl_samples.list_available_samples()[0]["multipleFiles"] is False
+    assert kcl_samples.list_available_samples()["result"][0]["multipleFiles"] is False
 
     with use_client_config(
         ZooClientConfig(token="caller-token", base_url="https://private.example")
@@ -341,7 +393,7 @@ async def test_get_sample_downloads_and_caches_kcl_files(
         "parts/fan.kcl",
     ]
     assert await kcl_samples.get_sample_content(_PROJECT_ID) == result
-    assert kcl_samples.list_available_samples()[0]["multipleFiles"] is True
+    assert kcl_samples.list_available_samples()["result"][0]["multipleFiles"] is True
     assert kcl_samples.search_samples("gear")[0]["multipleFiles"] is True
     assert len(httpx_mock.get_requests()) == 1
     assert "authorization" not in httpx_mock.get_requests()[0].headers

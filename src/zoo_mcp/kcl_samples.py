@@ -43,6 +43,19 @@ class SampleMetadata(TypedDict):
     multipleFiles: bool
 
 
+class SampleSummary(SampleMetadata):
+    """Listing metadata with the public project ID used by get_kcl_sample."""
+
+    name: str
+
+
+class SamplePage(TypedDict):
+    """One page of public samples and a token for the next page, if any."""
+
+    result: list[SampleSummary]
+    next_page: str | None
+
+
 class SampleFile(TypedDict):
     """A KCL source with its project-relative path."""
 
@@ -152,42 +165,28 @@ async def initialize_samples_index() -> None:
     await KCLSamples.initialize()
 
 
-def list_available_samples() -> list[dict]:
-    """Return a list of all available KCL samples with basic info.
+def list_available_samples(
+    limit: int = 20, page_token: str | None = None
+) -> SamplePage:
+    """Page through the cached index in public project ID order.
 
-    Returns a list of dictionaries, each containing:
-    - name: The public project ID (used to retrieve the sample)
-    - title: Human-readable title
-    - description: Brief description of the sample
-    - multipleFiles: Whether the sample contains multiple KCL files.
-
-    Note on ``multipleFiles``: the public projects listing does not expose
-    file counts, so this field is ``False`` for any sample whose project
-    has not yet been downloaded. It becomes accurate only after
-    ``get_kcl_sample`` has been called for that sample (which caches the
-    parsed file list and updates the metadata in-place). Treat
-    ``multipleFiles`` as a best-effort hint here; call ``get_kcl_sample``
-    if you need a reliable answer.
-
-    Use get_kcl_sample() with the name to retrieve the full sample content.
-
-    Returns:
-        list[dict]: List of sample information dictionaries.
+    Resume after the last ID returned. Downloading a sample can update its
+    multipleFiles hint without changing the order or invalidating the cursor.
     """
-    samples = KCLSamples.get()
-    result = []
+    if not 1 <= limit <= 100:
+        raise ValueError("limit must be between 1 and 100")
+    manifest = KCLSamples.get().manifest
+    if page_token is not None and page_token not in manifest:
+        raise ValueError("Invalid page_token. Restart the listing without a token.")
 
-    for name, metadata in sorted(samples.manifest.items()):
-        result.append(
-            {
-                "name": name,
-                "title": metadata.get("title", name),
-                "description": metadata.get("description", ""),
-                "multipleFiles": metadata.get("multipleFiles", False),
-            }
-        )
-
-    return result
+    names = sorted(manifest)
+    start = 0 if page_token is None else names.index(page_token) + 1
+    end = start + limit
+    result = [SampleSummary(name=name, **manifest[name]) for name in names[start:end]]
+    return SamplePage(
+        result=result,
+        next_page=names[end - 1] if end < len(names) else None,
+    )
 
 
 def search_samples(query: str, max_results: int = 5) -> list[dict]:
@@ -206,9 +205,8 @@ def search_samples(query: str, max_results: int = 5) -> list[dict]:
             - title: Human-readable title
             - description: Brief description of the sample
             - multipleFiles: Whether the sample contains multiple KCL files.
-              Best-effort hint only — see ``list_available_samples`` for the
-              full caveat. Call ``get_kcl_sample`` if you need a reliable
-              answer.
+              This hint is False until the sample has been downloaded.
+              Call ``get_kcl_sample`` for a reliable answer.
             - match_count: Number of times the query appears in title/description
             - excerpt: A relevant excerpt with the match in context
     """
