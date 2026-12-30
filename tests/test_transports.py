@@ -87,6 +87,11 @@ async def _check_existing_tools(client: Client) -> None:
     assert ok is False
     assert "Failed to mock execute KCL code" in message
 
+    for arguments in ({"query": "  "}, {"query": "Spur Gear", "max_results": -1}):
+        invalid_search = await client.call_tool("search_kcl_samples", arguments)
+        assert invalid_search.is_error
+        assert invalid_search.structured_content is None
+
     with TemporaryDirectory() as directory:
         project = Path(directory)
         wrong_extension = project / "example.txt"
