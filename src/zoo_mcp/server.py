@@ -448,7 +448,7 @@ async def calculate_center_of_mass(input_file: str, unit_length: str) -> dict | 
         unit_length (str): The unit of length to return the result in. One of 'cm', 'ft', 'in', 'm', 'mm', 'yd'
 
     Returns:
-        str: The center of mass of the file in the specified unit of length, or an error message if the operation fails.
+        dict: The center of mass in the specified length unit.
     """
 
     logger.info("calculate_center_of_mass tool called for file: %s", input_file)
@@ -459,13 +459,15 @@ async def calculate_center_of_mass(input_file: str, unit_length: str) -> dict | 
         )
         return com
     except Exception as e:
-        return f"There was an error calculating the center of mass of the file: {e}"
+        raise ToolError(
+            f"There was an error calculating the center of mass of the file: {e}"
+        ) from e
 
 
 @mcp.tool(title="Calculate mass", annotations=_WRITE)
 async def calculate_mass(
     input_file: str, unit_mass: str, unit_density: str, density: float
-) -> float | str:
+) -> float:
     """Calculate the mass of a 3d object represented by the input file.
 
     Uploads the file to Zoo for a mass calculation.
@@ -477,7 +479,7 @@ async def calculate_mass(
         density (float): The density of the material.
 
     Returns:
-        str: The mass of the file in the specified unit of mass, or an error message if the operation fails.
+        float: The mass in the requested unit.
     """
 
     logger.info("calculate_mass tool called for file: %s", input_file)
@@ -491,11 +493,13 @@ async def calculate_mass(
         )
         return mass
     except Exception as e:
-        return f"There was an error calculating the mass of the file: {e}"
+        raise ToolError(
+            f"There was an error calculating the mass of the file: {e}"
+        ) from e
 
 
 @mcp.tool(title="Calculate surface area", annotations=_WRITE)
-async def calculate_surface_area(input_file: str, unit_area: str) -> float | str:
+async def calculate_surface_area(input_file: str, unit_area: str) -> float:
     """Calculate the surface area of a 3d object represented by the input file.
 
     Uploads the file to Zoo for a surface-area calculation.
@@ -505,7 +509,7 @@ async def calculate_surface_area(input_file: str, unit_area: str) -> float | str
         unit_area (str): The unit of area to return the result in. One of 'cm2', 'dm2', 'ft2', 'in2', 'km2', 'm2', 'mm2', 'yd2'.
 
     Returns:
-        str: The surface area of the file in the specified unit of area, or an error message if the operation fails.
+        float: The surface area in the requested unit.
     """
 
     logger.info("calculate_surface_area tool called for file: %s", input_file)
@@ -516,11 +520,13 @@ async def calculate_surface_area(input_file: str, unit_area: str) -> float | str
         )
         return surface_area
     except Exception as e:
-        return f"There was an error calculating the surface area of the file: {e}"
+        raise ToolError(
+            f"There was an error calculating the surface area of the file: {e}"
+        ) from e
 
 
 @mcp.tool(title="Calculate volume", annotations=_WRITE)
-async def calculate_volume(input_file: str, unit_volume: str) -> float | str:
+async def calculate_volume(input_file: str, unit_volume: str) -> float:
     """Calculate the volume of a 3d object represented by the input file.
 
     Uploads the file to Zoo for a volume calculation.
@@ -530,7 +536,7 @@ async def calculate_volume(input_file: str, unit_volume: str) -> float | str:
         unit_volume (str): The unit of volume to return the result in. One of 'cm3', 'ft3', 'in3', 'm3', 'mm3', 'yd3', 'usfloz', 'usgal', 'l', 'ml'.
 
     Returns:
-        str: The volume of the file in the specified unit of volume, or an error message if the operation fails.
+        float: The volume in the requested unit.
     """
 
     logger.info("calculate_volume tool called for file: %s", input_file)
@@ -539,7 +545,9 @@ async def calculate_volume(input_file: str, unit_volume: str) -> float | str:
         volume = await zoo_calculate_volume(file_path=input_file, unit_vol=unit_volume)
         return volume
     except Exception as e:
-        return f"There was an error calculating the volume of the file: {e}"
+        raise ToolError(
+            f"There was an error calculating the volume of the file: {e}"
+        ) from e
 
 
 @mcp.tool(title="Calculate CAD physical properties", annotations=_WRITE)
@@ -567,7 +575,7 @@ async def calculate_cad_physical_properties(
         unit_volume (str): The unit of volume. One of 'cm3', 'ft3', 'in3', 'm3', 'mm3', 'yd3', 'usfloz', 'usgal', 'l', 'ml'.
 
     Returns:
-        dict | str: A dictionary with keys 'volume', 'mass', 'surface_area', 'center_of_mass', and 'bounding_box', or an error message if the operation fails.
+        dict: The volume, mass, surface area, center of mass, and bounding box.
     """
 
     logger.info(
@@ -585,7 +593,9 @@ async def calculate_cad_physical_properties(
             unit_vol=unit_volume,
         )
     except Exception as e:
-        return f"There was an error calculating physical properties of the file: {e}"
+        raise ToolError(
+            f"There was an error calculating physical properties of the file: {e}"
+        ) from e
 
 
 @mcp.tool(title="Measure the CAD bounding box", annotations=_WRITE)
@@ -600,8 +610,7 @@ async def calculate_bounding_box_cad(
         input_file (str): The path of the CAD file. The file should be one of the supported formats: .fbx, .gltf, .iges, .igs, .obj, .ply, .sldprt, .step, .stp, .stl (case-insensitive)
 
     Returns:
-        dict | str: A dictionary with 'center' (dict with x,y,z) and 'dimensions' (dict with x,y,z),
-                    or an error message if the operation fails.
+        dict: The center and dimensions, each with x, y, and z coordinates.
     """
 
     logger.info("calculate_bounding_box_cad tool called for file: %s", input_file)
@@ -609,7 +618,9 @@ async def calculate_bounding_box_cad(
     try:
         return await zoo_calculate_bounding_box_cad(file_path=input_file)
     except Exception as e:
-        return f"There was an error calculating the bounding box of the file: {e}"
+        raise ToolError(
+            f"There was an error calculating the bounding box of the file: {e}"
+        ) from e
 
 
 @mcp.tool(title="Convert a CAD file", annotations=_DESTRUCTIVE_WRITE)
@@ -632,7 +643,7 @@ async def convert_cad_file(
             and the aliases .igs and .stp mean IGES and STEP.
 
     Returns:
-        str: The path to the converted CAD file, or an error message if the operation fails.
+        str: The path to the converted CAD file.
     """
 
     logger.info("convert_cad_file tool called")
@@ -643,7 +654,7 @@ async def convert_cad_file(
         )
         return str(output_path)
     except Exception as e:
-        return f"There was an error converting the CAD file: {e}"
+        raise ToolError(f"There was an error converting the CAD file: {e}") from e
 
 
 class ExecuteKclOutput(TypedDict):
@@ -1057,7 +1068,7 @@ async def format_kcl(
         kcl_path (str | None): The path to a KCL file to format. The path should point to a .kcl file or a directory containing a main.kcl file.
 
     Returns:
-        str | None: Returns the formatted kcl code if the kcl_code is used otherwise returns None, the KCL in the kcl_path will be formatted in place
+        str: Formatted KCL or confirmation that the file was formatted in place.
     """
 
     logger.info("format_kcl tool called")
@@ -1069,7 +1080,7 @@ async def format_kcl(
         else:
             return f"Successfully formatted KCL code at: {kcl_path}"
     except Exception as e:
-        return f"There was an error formatting the KCL: {e}"
+        raise ToolError(f"There was an error formatting the KCL: {e}") from e
 
 
 @mcp.tool(title="Check sketch constraints", annotations=_WRITE)
@@ -1092,7 +1103,7 @@ async def get_sketch_constraint_status(
         kcl_path (str | None): The path to a KCL file or directory containing a main.kcl file.
 
     Returns:
-        dict | str: A report grouping sketches by constraint status, or an error message if the operation fails.
+        dict: A report grouping sketches by constraint status.
     """
 
     logger.info("get_sketch_constraint_status tool called")
@@ -1102,7 +1113,7 @@ async def get_sketch_constraint_status(
             kcl_code=kcl_code, kcl_path=kcl_path
         )
     except Exception as e:
-        return f"Failed to get sketch constraint status: {e}"
+        raise ToolError(f"Failed to get sketch constraint status: {e}") from e
 
 
 @mcp.tool(title="Render a sketch", annotations=_DESTRUCTIVE_WRITE)
@@ -1135,7 +1146,7 @@ async def visualize_sketch(
             name. Omit for a unique name; refresh the report after edits.
 
     Returns:
-        The inline PNG, its saved absolute path, or an error message.
+        The inline PNG or its saved absolute path.
     """
     logger.info("visualize_sketch tool called for sketch: %s", sketch_name)
 
@@ -1150,7 +1161,7 @@ async def visualize_sketch(
             return save_image_bytes_to_disk(image, output_path, image_format="png")
         return encode_image(image, image_format="png")
     except Exception as e:
-        return f"There was an error visualizing the sketch: {e}"
+        raise ToolError(f"There was an error visualizing the sketch: {e}") from e
 
 
 @mcp.tool(title="Inspect a face", annotations=_READ_ONLY)
@@ -1805,14 +1816,18 @@ async def lint_and_fix_kcl(
         else:
             return f"Successfully linted and fixed KCL code at: {kcl_path}", lints
     except Exception as e:
-        return f"There was an error linting and fixing the KCL: {e}", []
+        raise ToolError(f"There was an error linting and fixing the KCL: {e}") from e
+
+
+class MockExecuteKclOutput(TypedDict):
+    result: tuple[bool, str]
 
 
 @mcp.tool(title="Check KCL with mock execution", annotations=_READ_ONLY)
 async def mock_execute_kcl(
     kcl_code: str | None = None,
     kcl_path: str | None = None,
-) -> tuple[bool, str]:
+) -> Annotated[CallToolResult, MockExecuteKclOutput]:
     """Mock execute KCL code given a string of KCL code or a path to a KCL project. Either kcl_code or kcl_path must be provided. If kcl_path is provided, it should point to a .kcl file or a directory containing a main.kcl file.
 
     Args:
@@ -1820,15 +1835,26 @@ async def mock_execute_kcl(
         kcl_path (str | None): The path to a KCL file to mock execute. The path should point to a .kcl file or a directory containing a main.kcl file.
 
     Returns:
-        tuple(bool, str): Returns True if the KCL code executed successfully and a success message, False otherwise and the error message.
+        A success flag and diagnostic message. Failed preflight sets the MCP
+        error flag and keeps the diagnostics. Warnings alone are successful.
     """
 
     logger.info("mock_execute_kcl tool called")
 
     try:
-        return await zoo_mock_execute_kcl(kcl_code=kcl_code, kcl_path=kcl_path)
+        ok, message = await zoo_mock_execute_kcl(kcl_code=kcl_code, kcl_path=kcl_path)
     except Exception as e:
-        return False, f"Failed to mock execute KCL code: {e}"
+        raise ToolError(f"Failed to mock execute KCL code: {e}") from e
+
+    # Keep both the existing text blocks and the structured preflight result.
+    return CallToolResult(
+        content=[
+            TextContent(type="text", text=json.dumps(ok)),
+            TextContent(type="text", text=message),
+        ],
+        structured_content={"result": [ok, message]},
+        is_error=not ok,
+    )
 
 
 async def _catalog_guidelines(
@@ -1912,7 +1938,7 @@ async def list_manufacturing_finishes() -> list[str]:
 
 
 @mcp.tool(title="List organization datasets", annotations=_READ_ONLY)
-async def list_org_datasets() -> list[dict] | str:
+async def list_org_datasets() -> list[dict]:
     """List the datasets available to the user's organization.
 
     Only datasets the organization has enabled for lookup are listed; datasets
@@ -1925,7 +1951,7 @@ async def list_org_datasets() -> list[dict] | str:
 
     Returns:
         A list of {"id": str, "name": str, "description": str | None}
-        entries, or an error message if the operation fails.
+        entries.
     """
 
     logger.info("list_org_datasets tool called")
@@ -1933,11 +1959,11 @@ async def list_org_datasets() -> list[dict] | str:
     try:
         return await zoo_list_org_datasets()
     except Exception as e:
-        return f"There was an error listing org datasets: {e}"
+        raise ToolError(f"There was an error listing org datasets: {e}") from e
 
 
 @mcp.tool(title="List organization skills", annotations=_READ_ONLY)
-async def list_org_skills() -> list[dict] | str:
+async def list_org_skills() -> list[dict]:
     """List the skills available to the user's organization.
 
     Each skill has a UUID `id`, a human-readable `name`, a `description`, and a
@@ -1945,7 +1971,7 @@ async def list_org_skills() -> list[dict] | str:
 
     Returns:
         A list of {"id": str, "name": str, "description": str, "markdown": str}
-        entries, or an error message if the operation fails.
+        entries.
     """
 
     logger.info("list_org_skills tool called")
@@ -1953,15 +1979,18 @@ async def list_org_skills() -> list[dict] | str:
     try:
         return await zoo_list_org_skills()
     except Exception as e:
-        return f"There was an error listing org skills: {e}"
+        raise ToolError(f"There was an error listing org skills: {e}") from e
+
+
+CloudLimit: TypeAlias = Annotated[int, Field(strict=True, ge=1, le=100)]
 
 
 @mcp.tool(title="Search a dataset by meaning", annotations=_READ_ONLY)
 async def search_org_dataset_semantic(
     dataset_id: UUID,
     query: str,
-    limit: int | None = None,
-) -> list[dict] | str:
+    limit: CloudLimit | None = None,
+) -> list[dict]:
     """Semantic-search a dataset for samples relevant to the query.
 
     Embeds the query with the org-dataset embedding model and returns the top
@@ -1970,21 +1999,24 @@ async def search_org_dataset_semantic(
     Args:
         dataset_id: The UUID of the dataset to search (from `list_org_datasets`).
         query (str): The natural-language query to embed and search with.
-        limit (int | None): Optional max number of matches to return.
+        limit (int | None): Optional maximum number of matches, from 1 to 100.
 
     Returns:
-        A list of match dicts (source_file_path, content, similarity, chunk_index, conversion_id),
-        or an error message if the operation fails.
+        A list of match dicts (source_file_path, content, similarity, chunk_index, conversion_id).
     """
 
     logger.info("search_org_dataset_semantic tool called for dataset_id=%s", dataset_id)
 
+    if not query.strip():
+        raise ToolError("query must not be empty")
     try:
         return await zoo_search_org_dataset_semantic(
             dataset_id=dataset_id, query=query, limit=limit
         )
     except Exception as e:
-        return f"There was an error searching dataset {dataset_id}: {e}"
+        raise ToolError(
+            f"There was an error searching dataset {dataset_id}: {e}"
+        ) from e
 
 
 @mcp.tool(title="List KCL documentation topics", annotations=_PUBLIC_LOOKUP)
@@ -2051,22 +2083,23 @@ async def get_kcl_doc(doc_path: str) -> str:
             "docs/kcl-std/functions/std-sketch-extrude")
 
     Returns:
-        str: The full Markdown content of the documentation file,
-            or an error message if not found.
+        str: The full Markdown content of the documentation file.
 
     Raises:
-        ToolError: Documentation could not be fetched; the call can be retried.
+        ToolError: The page was not found or could not be fetched.
     """
     logger.info("get_kcl_doc tool called for path: %s", doc_path)
     try:
         await _ensure_index(KCLDocs)
         content = get_doc_content(doc_path)
-        if content is None:
-            return f"Documentation not found: {doc_path}. Use list_kcl_docs() to see available paths."
-        return content
     except Exception as e:
         logger.error("get_kcl_doc tool called with error: %s", e)
         raise ToolError(f"There was an error retrieving KCL documentation: {e}") from e
+    if content is None:
+        raise ToolError(
+            f"Documentation not found: {doc_path}. Use list_kcl_docs() to see available paths."
+        )
+    return content
 
 
 @mcp.tool(title="List public KCL samples", annotations=_PUBLIC_LOOKUP)
@@ -2157,24 +2190,22 @@ async def get_kcl_sample(sample_name: str) -> SampleData | str:
               because this tool downloads the project and counts its KCL files.
             - files: List of SampleFile dictionaries, each with a project-relative
               'filename' and its 'content'
-        Returns an error message string if the sample is not found.
 
     Raises:
-        ToolError: The sample could not be fetched; the call can be retried.
+        ToolError: The sample was not found or could not be fetched.
     """
     logger.info("get_kcl_sample tool called for sample: %s", sample_name)
     try:
         await _ensure_index(KCLSamples)
         sample = await get_sample_content(sample_name)
-        if sample is None:
-            return f"Sample not found: {sample_name}. Use list_kcl_samples() to see available samples."
-        return sample
     except Exception as e:
         logger.error("get_kcl_sample tool called with error: %s", e)
         raise ToolError(f"There was an error retrieving KCL sample: {e}") from e
-
-
-CloudLimit: TypeAlias = Annotated[int, Field(strict=True, ge=1, le=100)]
+    if sample is None:
+        raise ToolError(
+            f"Sample not found: {sample_name}. Use list_kcl_samples() to see available samples."
+        )
+    return sample
 
 
 @mcp.tool(title="List cloud libraries", annotations=_READ_ONLY)

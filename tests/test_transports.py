@@ -68,6 +68,20 @@ async def _check_existing_tools(client: Client) -> None:
             and "https://zoo.dev/docs/developer-tools/api/projects" in description
         ), name
 
+    failed = await client.call_tool("format_kcl", {"kcl_code": "x ="})
+    assert failed.is_error
+    assert any(
+        isinstance(part, TextContent) and "error formatting the KCL" in part.text
+        for part in failed.content
+    )
+
+    preflight = await client.call_tool("mock_execute_kcl", {"kcl_code": "x ="})
+    assert preflight.is_error
+    assert preflight.structured_content is not None
+    ok, message = preflight.structured_content["result"]
+    assert ok is False
+    assert "Failed to mock execute KCL code" in message
+
     result = await client.call_tool("format_kcl", {"kcl_code": "x=1"})
     assert isinstance(result, CallToolResult)
     assert not result.is_error

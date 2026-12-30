@@ -145,15 +145,14 @@ async def test_calculate_center_of_mass(cube_stl: str):
 
 @pytest.mark.asyncio
 async def test_calculate_center_of_mass_error(cube_stl: str):
-    response = await mcp.call_tool(
-        "calculate_center_of_mass",
-        arguments={
-            "input_file": cube_stl,
-            "unit_length": "asdf",
-        },
-    )
-    result = _meta_result(response)
-    assert "not a valid UnitLength" in result
+    with pytest.raises(ToolError, match="not a valid UnitLength"):
+        await mcp.call_tool(
+            "calculate_center_of_mass",
+            arguments={
+                "input_file": cube_stl,
+                "unit_length": "asdf",
+            },
+        )
 
 
 @pytest.mark.asyncio
@@ -174,17 +173,16 @@ async def test_calculate_mass(cube_stl: str):
 
 @pytest.mark.asyncio
 async def test_calculate_mass_error(cube_stl: str):
-    response = await mcp.call_tool(
-        "calculate_mass",
-        arguments={
-            "input_file": cube_stl,
-            "unit_mass": "asdf",
-            "unit_density": "kg:m3",
-            "density": 1000.0,
-        },
-    )
-    result = _meta_result(response)
-    assert "not a valid UnitMass" in result
+    with pytest.raises(ToolError, match="not a valid UnitMass"):
+        await mcp.call_tool(
+            "calculate_mass",
+            arguments={
+                "input_file": cube_stl,
+                "unit_mass": "asdf",
+                "unit_density": "kg:m3",
+                "density": 1000.0,
+            },
+        )
 
 
 @pytest.mark.asyncio
@@ -199,15 +197,14 @@ async def test_calculate_surface_area(cube_stl: str):
 
 @pytest.mark.asyncio
 async def test_calculate_surface_area_error(cube_stl: str):
-    response = await mcp.call_tool(
-        "calculate_surface_area",
-        arguments={
-            "input_file": cube_stl,
-            "unit_area": "asdf",
-        },
-    )
-    result = _meta_result(response)
-    assert "not a valid UnitArea" in result
+    with pytest.raises(ToolError, match="not a valid UnitArea"):
+        await mcp.call_tool(
+            "calculate_surface_area",
+            arguments={
+                "input_file": cube_stl,
+                "unit_area": "asdf",
+            },
+        )
 
 
 @pytest.mark.asyncio
@@ -362,14 +359,14 @@ async def test_calculate_volume_surfaces_async_worker_failure(
         ),
     )
 
-    response = await mcp.call_tool(
-        "calculate_volume",
-        arguments={"input_file": cube_stl, "unit_volume": "cm3"},
-    )
-
-    result = _meta_result(response)
-    assert "operation 06f632ae-4da3-45fa-ad6e-d24566aba7e3 failed" in result
-    assert "unsupported topology" in result
+    with pytest.raises(
+        ToolError, match="operation 06f632ae-4da3-45fa-ad6e-d24566aba7e3 failed"
+    ) as raised:
+        await mcp.call_tool(
+            "calculate_volume",
+            arguments={"input_file": cube_stl, "unit_volume": "cm3"},
+        )
+    assert "unsupported topology" in str(raised.value)
 
 
 @pytest.mark.asyncio
@@ -404,12 +401,11 @@ async def test_calculate_volume_rejects_wrong_async_result_variant(
         ),
     )
 
-    response = await mcp.call_tool(
-        "calculate_volume",
-        arguments={"input_file": cube_stl, "unit_volume": "cm3"},
-    )
-
-    assert "returned file_mass" in _meta_result(response)
+    with pytest.raises(ToolError, match="returned file_mass"):
+        await mcp.call_tool(
+            "calculate_volume",
+            arguments={"input_file": cube_stl, "unit_volume": "cm3"},
+        )
 
 
 @pytest.mark.asyncio
@@ -438,12 +434,13 @@ async def test_calculate_volume_bounds_async_polling(
         get_async_operation,
     )
 
-    response = await mcp.call_tool(
-        "calculate_volume",
-        arguments={"input_file": cube_stl, "unit_volume": "cm3"},
-    )
-
-    assert "Timed out waiting for calculate volume operation" in _meta_result(response)
+    with pytest.raises(
+        ToolError, match="Timed out waiting for calculate volume operation"
+    ):
+        await mcp.call_tool(
+            "calculate_volume",
+            arguments={"input_file": cube_stl, "unit_volume": "cm3"},
+        )
     get_async_operation.assert_not_awaited()
 
 
@@ -488,11 +485,11 @@ async def test_slow_file_request_does_not_starve_other_tools(
 
 @pytest.mark.asyncio
 async def test_calculate_volume_error(cube_stl: str):
-    response = await mcp.call_tool(
-        "calculate_volume", arguments={"input_file": cube_stl, "unit_volume": "asdf"}
-    )
-    result = _meta_result(response)
-    assert "not a valid UnitVolume" in result
+    with pytest.raises(ToolError, match="not a valid UnitVolume"):
+        await mcp.call_tool(
+            "calculate_volume",
+            arguments={"input_file": cube_stl, "unit_volume": "asdf"},
+        )
 
 
 @pytest.mark.asyncio
@@ -553,20 +550,19 @@ async def test_calculate_cad_physical_properties(cube_stl: str):
 
 @pytest.mark.asyncio
 async def test_calculate_cad_physical_properties_error(cube_stl: str):
-    response = await mcp.call_tool(
-        "calculate_cad_physical_properties",
-        arguments={
-            "input_file": cube_stl,
-            "unit_length": "mm",
-            "unit_mass": "bad",
-            "unit_density": "kg:m3",
-            "density": 1000.0,
-            "unit_area": "mm2",
-            "unit_volume": "cm3",
-        },
-    )
-    result = _meta_result(response)
-    assert "error calculating physical properties" in result
+    with pytest.raises(ToolError, match="error calculating physical properties"):
+        await mcp.call_tool(
+            "calculate_cad_physical_properties",
+            arguments={
+                "input_file": cube_stl,
+                "unit_length": "mm",
+                "unit_mass": "bad",
+                "unit_density": "kg:m3",
+                "density": 1000.0,
+                "unit_area": "mm2",
+                "unit_volume": "cm3",
+            },
+        )
 
 
 @pytest.mark.asyncio
@@ -595,14 +591,13 @@ async def test_calculate_bounding_box_cad(cube_stl: str):
 
 @pytest.mark.asyncio
 async def test_calculate_bounding_box_cad_error(empty_step: str):
-    response = await mcp.call_tool(
-        "calculate_bounding_box_cad",
-        arguments={
-            "input_file": empty_step,
-        },
-    )
-    result = _meta_result(response)
-    assert "error calculating the bounding box" in result
+    with pytest.raises(ToolError, match="error calculating the bounding box"):
+        await mcp.call_tool(
+            "calculate_bounding_box_cad",
+            arguments={
+                "input_file": empty_step,
+            },
+        )
 
 
 @pytest.mark.asyncio
@@ -700,31 +695,30 @@ async def test_convert_rejects_invalid_format_before_upload(
     monkeypatch.setattr(zoo_mcp.zoo_tools, "_new_zoo_client", client)
     output = tmp_path / "part.igs"
     output.write_bytes(b"keep")
-    response = await mcp.call_tool(
-        "convert_cad_file",
-        arguments={
-            "input_file": cube_stl,
-            "export_path": str(output),
-            "export_format": requested,
-        },
-    )
-    assert error in _meta_result(response)
+    with pytest.raises(ToolError, match=error):
+        await mcp.call_tool(
+            "convert_cad_file",
+            arguments={
+                "input_file": cube_stl,
+                "export_path": str(output),
+                "export_format": requested,
+            },
+        )
     client.assert_not_called()
     assert output.read_bytes() == b"keep"
 
 
 @pytest.mark.asyncio
 async def test_convert_cad_file_error(empty_step: str):
-    response = await mcp.call_tool(
-        "convert_cad_file",
-        arguments={
-            "input_file": empty_step,
-            "export_path": None,
-            "export_format": "stl",
-        },
-    )
-    result = _meta_result(response)
-    assert "error converting the CAD" in result
+    with pytest.raises(ToolError, match="error converting the CAD"):
+        await mcp.call_tool(
+            "convert_cad_file",
+            arguments={
+                "input_file": empty_step,
+                "export_path": None,
+                "export_format": "stl",
+            },
+        )
 
 
 @pytest.mark.asyncio
@@ -1267,15 +1261,14 @@ async def test_format_kcl_str_success(cube_kcl: str):
 
 @pytest.mark.asyncio
 async def test_format_kcl_error(cube_stl: str):
-    response = await mcp.call_tool(
-        "format_kcl",
-        arguments={
-            "kcl_code": None,
-            "kcl_path": cube_stl,
-        },
-    )
-    result = _meta_result(response)
-    assert "error formatting the KCL" in result
+    with pytest.raises(ToolError, match="error formatting the KCL"):
+        await mcp.call_tool(
+            "format_kcl",
+            arguments={
+                "kcl_code": None,
+                "kcl_path": cube_stl,
+            },
+        )
 
 
 @pytest.mark.asyncio
@@ -1313,15 +1306,14 @@ async def test_lint_and_fix_kcl_path_success(kcl_project: str):
 
 @pytest.mark.asyncio
 async def test_lint_and_fix_kcl_error(cube_stl: str):
-    response = await mcp.call_tool(
-        "lint_and_fix_kcl",
-        arguments={
-            "kcl_code": None,
-            "kcl_path": cube_stl,
-        },
-    )
-    fixed_code_msg, _ = _meta_result(response)
-    assert "error linting and fixing" in fixed_code_msg
+    with pytest.raises(ToolError, match="error linting and fixing"):
+        await mcp.call_tool(
+            "lint_and_fix_kcl",
+            arguments={
+                "kcl_code": None,
+                "kcl_path": cube_stl,
+            },
+        )
 
 
 @pytest.mark.asyncio
@@ -1690,18 +1682,15 @@ async def test_visualize_sketch_path_writes_png(tmp_path: Path):
 
 @pytest.mark.asyncio
 async def test_visualize_sketch_reports_missing_name():
-    response = await mcp.call_tool(
-        "visualize_sketch",
-        arguments={
-            "sketch_name": "missingSketch",
-            "kcl_code": SKETCH_VISUALIZER_KCL,
-            "kcl_path": None,
-        },
-    )
-
-    result = _meta_result(response)
-    assert isinstance(result, str)
-    assert "no sketch named `missingSketch`" in result
+    with pytest.raises(ToolError, match="no sketch named `missingSketch`"):
+        await mcp.call_tool(
+            "visualize_sketch",
+            arguments={
+                "sketch_name": "missingSketch",
+                "kcl_code": SKETCH_VISUALIZER_KCL,
+                "kcl_path": None,
+            },
+        )
 
 
 @pytest.mark.asyncio
@@ -1731,11 +1720,9 @@ second = makeProfile(10.5mm)
     assert [s["instance_index"] for s in report["fully_constrained"]] == [0, 1]
 
     arguments = {"sketch_name": "profile", "kcl_path": str(path)}
-    ambiguous = _meta_result(
+    with pytest.raises(ToolError, match="found 2 sketches named `profile`") as raised:
         await mcp.call_tool("visualize_sketch", arguments=arguments)
-    )
-    assert "found 2 sketches named `profile`" in ambiguous
-    assert "instance_index" in ambiguous
+    assert "instance_index" in str(raised.value)
 
     images = []
     for index in (0, 1):
@@ -1748,12 +1735,10 @@ second = makeProfile(10.5mm)
     assert images[0] != images[1]
 
     for index, message in ((-1, "must be non-negative"), (2, "out of range")):
-        result = _meta_result(
+        with pytest.raises(ToolError, match=message):
             await mcp.call_tool(
                 "visualize_sketch", arguments={**arguments, "instance_index": index}
             )
-        )
-        assert message in result
 
 
 @pytest.mark.asyncio
@@ -1807,6 +1792,8 @@ async def test_mock_execute_kcl(request: pytest.FixtureRequest, fixture_name: st
             "kcl_path": request.getfixturevalue(fixture_name),
         },
     )
+    assert isinstance(response, CallToolResult)
+    assert response.is_error is False
     result = _meta_result(response)
     assert isinstance(result, (tuple, list))
     assert result[0] is True
@@ -1822,6 +1809,8 @@ async def test_mock_execute_kcl_error():
             "kcl_path": None,
         },
     )
+    assert isinstance(response, CallToolResult)
+    assert response.is_error is True
     result = _meta_result(response)
     assert isinstance(result, (tuple, list))
     assert result[0] is False
@@ -1846,6 +1835,8 @@ part = extrude(profile, length = 10, symmetry = true)
             "kcl_path": None,
         },
     )
+    assert isinstance(response, CallToolResult)
+    assert response.is_error is True
     result = _meta_result(response)
     assert isinstance(result, (tuple, list))
     assert result[0] is False
@@ -2286,30 +2277,20 @@ async def test_get_kcl_doc_extrude(live_docs_index):
 @pytest.mark.asyncio
 async def test_get_kcl_doc_not_found(live_docs_index):
     """Test that get_kcl_doc handles missing documentation."""
-    response = await mcp.call_tool(
-        "get_kcl_doc", arguments={"doc_path": "docs/nonexistent/fake"}
-    )
-    inner_list = _content_list(response)
-    assert len(inner_list) == 1
-
-    result = inner_list[0].text
-    assert isinstance(result, str)
-    assert "Documentation not found" in result
+    with pytest.raises(ToolError, match="Documentation not found"):
+        await mcp.call_tool(
+            "get_kcl_doc", arguments={"doc_path": "docs/nonexistent/fake"}
+        )
 
 
 @pytest.mark.xdist_group(name="docs")
 @pytest.mark.asyncio
 async def test_get_kcl_doc_path_traversal(live_docs_index):
     """Test that get_kcl_doc rejects path traversal attempts."""
-    response = await mcp.call_tool(
-        "get_kcl_doc", arguments={"doc_path": "../../../etc/passwd"}
-    )
-    inner_list = _content_list(response)
-    assert len(inner_list) == 1
-
-    result = inner_list[0].text
-    assert isinstance(result, str)
-    assert "Documentation not found" in result
+    with pytest.raises(ToolError, match="Documentation not found"):
+        await mcp.call_tool(
+            "get_kcl_doc", arguments={"doc_path": "../../../etc/passwd"}
+        )
 
 
 _FAKE_SAMPLE_FILES: dict[str, dict[str, str]] = {
@@ -2487,30 +2468,20 @@ async def test_get_kcl_sample_multi_file(live_samples_index):
 @pytest.mark.asyncio
 async def test_get_kcl_sample_not_found(live_samples_index):
     """Test that get_kcl_sample handles missing samples."""
-    response = await mcp.call_tool(
-        "get_kcl_sample", arguments={"sample_name": "nonexistent-sample-xyz"}
-    )
-    inner_list = _content_list(response)
-    assert len(inner_list) == 1
-
-    result = inner_list[0].text
-    assert isinstance(result, str)
-    assert "Sample not found" in result
+    with pytest.raises(ToolError, match="Sample not found"):
+        await mcp.call_tool(
+            "get_kcl_sample", arguments={"sample_name": "nonexistent-sample-xyz"}
+        )
 
 
 @pytest.mark.xdist_group(name="samples")
 @pytest.mark.asyncio
 async def test_get_kcl_sample_path_traversal(live_samples_index):
     """Test that get_kcl_sample rejects path traversal attempts."""
-    response = await mcp.call_tool(
-        "get_kcl_sample", arguments={"sample_name": "../../../etc/passwd"}
-    )
-    inner_list = _content_list(response)
-    assert len(inner_list) == 1
-
-    result = inner_list[0].text
-    assert isinstance(result, str)
-    assert "Sample not found" in result
+    with pytest.raises(ToolError, match="Sample not found"):
+        await mcp.call_tool(
+            "get_kcl_sample", arguments={"sample_name": "../../../etc/passwd"}
+        )
 
 
 @pytest.mark.asyncio
@@ -2559,6 +2530,58 @@ async def test_list_org_datasets_empty_when_404(
     response = await mcp.call_tool("list_org_datasets", arguments={})
     result = _meta_result(response)
     assert result == []
+
+
+@pytest.mark.asyncio
+async def test_list_org_datasets_failure_is_not_an_empty_catalog(
+    monkeypatch: pytest.MonkeyPatch, async_kittycad_client: AsyncKittyCAD
+):
+    monkeypatch.setattr(
+        async_kittycad_client.orgs,
+        "list_org_datasets",
+        MagicMock(
+            return_value=_async_error(
+                KittyCADClientError(message="Unavailable", status_code=503)
+            )
+        ),
+    )
+    with pytest.raises(ToolError, match="Unavailable"):
+        await mcp.call_tool("list_org_datasets", arguments={})
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "query, limit", [("  ", 1), ("cube", 0), ("cube", 101), ("cube", True)]
+)
+async def test_dataset_search_rejects_invalid_arguments_before_api_call(
+    monkeypatch: pytest.MonkeyPatch, query: str, limit: int
+):
+    search = AsyncMock()
+    monkeypatch.setattr("zoo_mcp.server.zoo_search_org_dataset_semantic", search)
+    with pytest.raises(ToolError, match="query|limit"):
+        await mcp.call_tool(
+            "search_org_dataset_semantic",
+            arguments={"dataset_id": str(uuid4()), "query": query, "limit": limit},
+        )
+    search.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_dataset_search_no_matches_is_success(
+    monkeypatch: pytest.MonkeyPatch, async_kittycad_client: AsyncKittyCAD
+):
+    monkeypatch.setattr(
+        async_kittycad_client.orgs,
+        "search_org_dataset_semantic",
+        AsyncMock(return_value=[]),
+    )
+    response = await mcp.call_tool(
+        "search_org_dataset_semantic",
+        arguments={"dataset_id": str(uuid4()), "query": "cube", "limit": 100},
+    )
+    assert isinstance(response, CallToolResult)
+    assert not response.is_error
+    assert _meta_result(response) == []
 
 
 @pytest.mark.asyncio
@@ -2628,16 +2651,16 @@ async def test_search_org_dataset_semantic_error(
         AsyncMock(side_effect=RuntimeError("boom")),
     )
 
-    response = await mcp.call_tool(
-        "search_org_dataset_semantic",
-        arguments={
-            "dataset_id": str(dataset_id),
-            "query": "anything",
-        },
-    )
-    result = _meta_result(response)
-    assert isinstance(result, str)
-    assert result == f"There was an error searching dataset {dataset_id}: boom"
+    with pytest.raises(
+        ToolError, match=f"There was an error searching dataset {dataset_id}: boom"
+    ):
+        await mcp.call_tool(
+            "search_org_dataset_semantic",
+            arguments={
+                "dataset_id": str(dataset_id),
+                "query": "anything",
+            },
+        )
 
 
 @pytest.mark.asyncio
