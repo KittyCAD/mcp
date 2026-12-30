@@ -2106,8 +2106,15 @@ async def _collect_session_snapshots(
             for (index, view_name, _), image in zip(views, images, strict=True):
                 completed[index] = (view_name, image)
 
-    for zoom, views in batches.items():
-        await capture(views, zoom)
+    # Share one deadline across zoom batches and individual view retries.
+    try:
+        async with asyncio.timeout(MODELING_COMMAND_TIMEOUT):
+            for zoom, views in batches.items():
+                await capture(views, zoom)
+    except TimeoutError:
+        inspection.snapshot_errors["timeout"] = (
+            f"Snapshot rendering timed out after {MODELING_COMMAND_TIMEOUT:g}s"
+        )
 
     images: list[bytes] = []
     for index in sorted(completed):
