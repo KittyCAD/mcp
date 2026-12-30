@@ -190,14 +190,11 @@ def list_available_samples(
 
 
 def search_samples(query: str, max_results: int = 5) -> list[dict]:
-    """Search samples by keyword in title and description.
-
-    Searches across all KCL sample titles and descriptions
-    for the given query. Returns matching samples ranked by relevance.
+    """Search sample titles, descriptions and project IDs, ranked by relevance.
 
     Args:
-        query (str): The search query (case-insensitive).
-        max_results (int): Maximum number of results to return (default: 5).
+        query (str): A nonblank, case-insensitive search query.
+        max_results (int): Maximum number of matches, from 1 to 100 (default 5).
 
     Returns:
         list[dict]: List of search results, each containing:
@@ -207,13 +204,15 @@ def search_samples(query: str, max_results: int = 5) -> list[dict]:
             - multipleFiles: Whether the sample contains multiple KCL files.
               This hint is False until the sample has been downloaded.
               Call ``get_kcl_sample`` for a reliable answer.
-            - match_count: Number of times the query appears in title/description
+            - match_count: Number of matches across the title, description and ID
             - excerpt: A relevant excerpt with the match in context
     """
-    if not query or not query.strip():
-        return [{"error": "Empty search query"}]
-
     query = query.strip()
+    if not query:
+        raise ValueError("query must not be empty")
+    if type(max_results) is not int or not 1 <= max_results <= 100:
+        raise ValueError("max_results must be an integer from 1 to 100")
+
     query_lower = query.lower()
     results: list[dict] = []
 

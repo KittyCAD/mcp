@@ -2120,9 +2120,12 @@ async def get_kcl_doc(doc_path: str) -> str:
     return content
 
 
+SampleLimit: TypeAlias = Annotated[int, Field(strict=True, ge=1, le=100)]
+
+
 @mcp.tool(title="List public KCL samples", annotations=_PUBLIC_LOOKUP)
 async def list_kcl_samples(
-    limit: Annotated[int, Field(strict=True, ge=1, le=100)] = 20,
+    limit: SampleLimit = 20,
     page_token: str | None = None,
 ) -> SamplePage:
     """Browse public Aquarium projects in project ID order.
@@ -2150,15 +2153,15 @@ async def list_kcl_samples(
 
 
 @mcp.tool(title="Search public KCL samples", annotations=_PUBLIC_LOOKUP)
-async def search_kcl_samples(query: str, max_results: int = 5) -> list[dict] | str:
+async def search_kcl_samples(query: str, max_results: SampleLimit = 5) -> list[dict]:
     """Search KCL samples by keyword.
 
-    Searches across all KCL sample titles and descriptions
-    for the given query. Returns matching samples ranked by relevance.
+    Search public project titles, descriptions and IDs. Return matches
+    ranked by relevance, or an empty list when no samples match.
 
     Args:
-        query (str): The search query (case-insensitive).
-        max_results (int): Maximum number of results to return (default: 5).
+        query (str): A nonblank, case-insensitive search query.
+        max_results (int): Maximum number of matches, from 1 to 100 (default 5).
 
     Returns:
         list[dict]: List of search results, each containing:
@@ -2168,12 +2171,14 @@ async def search_kcl_samples(query: str, max_results: int = 5) -> list[dict] | s
             - multipleFiles: Whether the sample contains multiple KCL files.
               Best-effort hint only — see list_kcl_samples for the full
               caveat. Call get_kcl_sample if you need a reliable answer.
-            - match_count: Number of times the query appears in title/description
+            - match_count: Number of matches across the title, description and ID
             - excerpt: A relevant excerpt with the match in context
 
     Raises:
-        ToolError: The sample index could not be fetched; the call can be retried.
+        ToolError: The inputs are invalid or the sample index could not be fetched.
     """
+    if not query.strip():
+        raise ToolError("query must not be empty")
     logger.info("search_kcl_samples tool called with query: %s", query)
     try:
         await _ensure_index(KCLSamples)

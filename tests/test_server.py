@@ -2412,18 +2412,21 @@ async def test_search_kcl_samples_no_results(live_samples_index):
     assert len(inner_list) == 0, "Should find no results for gibberish query"
 
 
-@pytest.mark.xdist_group(name="samples")
 @pytest.mark.asyncio
-async def test_search_kcl_samples_empty_query(live_samples_index):
-    """Test that search_kcl_samples handles empty queries."""
-    response = await mcp.call_tool(
-        "search_kcl_samples", arguments={"query": "", "max_results": 5}
-    )
-    inner_list = _content_list(response)
-    assert len(inner_list) == 1
-
-    result = json.loads(inner_list[0].text)
-    assert "error" in result
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        {"query": ""},
+        {"query": " \t\n "},
+        *[{"query": "gear", "max_results": n} for n in (-1, 0, 101, True, 1.5, "5")],
+    ],
+)
+async def test_invalid_sample_search_fails_before_index_lookup(monkeypatch, arguments):
+    ensure_index = AsyncMock()
+    monkeypatch.setattr("zoo_mcp.server._ensure_index", ensure_index)
+    with pytest.raises(ToolError, match="query|max_results"):
+        await mcp.call_tool("search_kcl_samples", arguments=arguments)
+    ensure_index.assert_not_awaited()
 
 
 @pytest.mark.xdist_group(name="samples")

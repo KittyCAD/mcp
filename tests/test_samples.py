@@ -480,8 +480,40 @@ async def test_unknown_or_unsafe_name_makes_no_request(
     assert await kcl_samples.get_sample_content(name) is None
 
 
-def test_empty_queries_and_search_by_title(samples_index: KCLSamples):
-    assert "error" in kcl_samples.search_samples("")[0]
-    assert "error" in kcl_samples.search_samples("   ")[0]
+def test_sample_search_rejects_invalid_inputs():
+    with pytest.raises(ValueError, match="query"):
+        kcl_samples.search_samples("   ")
+    for limit in (-1, 0, 101, True):
+        with pytest.raises(ValueError, match="max_results"):
+            kcl_samples.search_samples("gear", max_results=limit)
+
+
+def test_search_by_title(samples_index: KCLSamples):
     assert kcl_samples.search_samples("missing") == []
-    assert kcl_samples.search_samples("gear")[0]["name"] == _PROJECT_ID
+    assert kcl_samples.search_samples("  GEAR  ")[0]["name"] == _PROJECT_ID
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "options, count", [({}, 5), ({"max_results": 1}, 1), ({"max_results": 100}, 6)]
+)
+async def test_sample_search_limits_ranked_matches(
+    samples_index: KCLSamples, options, count
+):
+    # Insert the strongest match last so truncating before ranking would drop it.
+    gear = samples_index.manifest.pop(_PROJECT_ID)
+    for i in range(5):
+        samples_index.manifest[str(i)] = SampleMetadata(
+            title="Housing", description="Gear housing", multipleFiles=False
+        )
+    samples_index.manifest[_PROJECT_ID] = gear
+
+    response = await server.mcp.call_tool(
+        "search_kcl_samples", arguments={"query": "gear", **options}
+    )
+    assert isinstance(response, CallToolResult)
+    assert not response.is_error
+    assert response.structured_content is not None
+    matches = response.structured_content["result"]
+    assert len(matches) == count
+    assert matches[0]["name"] == _PROJECT_ID
