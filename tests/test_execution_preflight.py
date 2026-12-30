@@ -406,7 +406,7 @@ async def test_failed_single_snapshot_is_not_retried(snapshot_capture, empty_res
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("seconds", "status"), [(70, "partial"), (121, "failed")])
+@pytest.mark.parametrize(("seconds", "status"), [(160, "partial"), (301, "failed")])
 async def test_snapshot_batches_share_deadline(
     monkeypatch, snapshot_capture, seconds, status
 ):
@@ -435,7 +435,7 @@ async def test_snapshot_batches_share_deadline(
     assert result.inspection.rendered_snapshot == (
         b"jpeg|jpeg" if status == "partial" else None
     )
-    assert "120s" in result.inspection.snapshot_errors["timeout"]
+    assert "300s" in result.inspection.snapshot_errors["timeout"]
 
 
 @pytest.mark.asyncio
