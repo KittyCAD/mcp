@@ -2,6 +2,8 @@
 
 import asyncio
 import sys
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import pytest
 from mcp import Client, StdioServerParameters
@@ -70,6 +72,39 @@ async def _check_existing_tools(client: Client) -> None:
             description
             and "https://zoo.dev/docs/developer-tools/api/projects" in description
         ), name
+
+    failed = await client.call_tool("format_kcl", {"kcl_code": "x ="})
+    assert failed.is_error
+    assert any(
+        isinstance(part, TextContent) and "error formatting the KCL" in part.text
+        for part in failed.content
+    )
+
+    preflight = await client.call_tool("mock_execute_kcl", {"kcl_code": "x ="})
+    assert preflight.is_error
+    assert preflight.structured_content is not None
+    ok, message = preflight.structured_content["result"]
+    assert ok is False
+    assert "Failed to mock execute KCL code" in message
+
+    with TemporaryDirectory() as directory:
+        project = Path(directory)
+        wrong_extension = project / "example.txt"
+        wrong_extension.touch()
+        for path, detail in (
+            (project / "missing.kcl", "does not exist"),
+            (wrong_extension, "is not a .kcl file"),
+            (project, "does not contain a main.kcl file"),
+        ):
+            failed = await client.call_tool("mock_execute_kcl", {"kcl_path": str(path)})
+            assert failed.is_error
+            assert failed.structured_content is not None
+            ok, message = failed.structured_content["result"]
+            assert ok is False
+            assert detail in message
+            assert [
+                part.text for part in failed.content if isinstance(part, TextContent)
+            ] == ["false", message]
 
     result = await client.call_tool("format_kcl", {"kcl_code": "x=1"})
     assert isinstance(result, CallToolResult)

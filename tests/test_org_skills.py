@@ -1,6 +1,7 @@
 import httpx
 import pytest
 from kittycad import AsyncKittyCAD
+from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolResult
 from pytest_httpx import HTTPXMock
 
@@ -116,12 +117,8 @@ async def test_list_org_skills_later_http_error_never_returns_partial_skills(
 ) -> None:
     httpx_mock.add_response(json={"items": org_skills[:1], "next_page": "next"})
     httpx_mock.add_response(status_code=status, json={"message": "failed"})
-    response = await mcp.call_tool("list_org_skills", arguments={})
-    assert isinstance(response, CallToolResult)
-    assert response.structured_content is not None
-    result = response.structured_content["result"]
-    assert isinstance(result, str)
-    assert result.startswith("There was an error listing org skills")
+    with pytest.raises(ToolError, match="error listing org skills"):
+        await mcp.call_tool("list_org_skills", arguments={})
     assert len(httpx_mock.get_requests()) == 2
 
 
@@ -148,12 +145,8 @@ async def test_list_org_skills_invalid_continuation_is_an_error(
 ) -> None:
     httpx_mock.add_response(json={"items": org_skills[:1], "next_page": "next"})
     httpx_mock.add_response(json=payload)
-    response = await mcp.call_tool("list_org_skills", arguments={})
-    assert isinstance(response, CallToolResult)
-    assert response.structured_content is not None
-    result = response.structured_content["result"]
-    assert isinstance(result, str)
-    assert result.startswith("There was an error listing org skills")
+    with pytest.raises(ToolError, match="error listing org skills"):
+        await mcp.call_tool("list_org_skills", arguments={})
     assert len(httpx_mock.get_requests()) == 2
 
 
@@ -164,10 +157,8 @@ async def test_list_org_skills_redirect_is_not_followed(
     httpx_mock.add_response(
         status_code=302, headers={"Location": "https://another.example/org/skills"}
     )
-    response = await mcp.call_tool("list_org_skills", arguments={})
-    assert isinstance(response, CallToolResult)
-    assert response.structured_content is not None
-    assert isinstance(response.structured_content["result"], str)
+    with pytest.raises(ToolError, match="error listing org skills"):
+        await mcp.call_tool("list_org_skills", arguments={})
     assert len(httpx_mock.get_requests()) == 1
 
 
@@ -180,10 +171,8 @@ async def test_list_org_skills_timeout_closes_client(
     httpx_mock.add_response(json={"items": org_skills[:1], "next_page": "next"})
     httpx_mock.add_exception(httpx.ReadTimeout("timed out"))
     transport = skill_client.get_http_client()
-    response = await mcp.call_tool("list_org_skills", arguments={})
-    assert isinstance(response, CallToolResult)
-    assert response.structured_content is not None
-    assert isinstance(response.structured_content["result"], str)
+    with pytest.raises(ToolError, match="error listing org skills"):
+        await mcp.call_tool("list_org_skills", arguments={})
     assert len(httpx_mock.get_requests()) == 2
     assert transport.is_closed
 
@@ -194,12 +183,8 @@ async def test_list_org_skills_initial_http_error_is_not_an_empty_catalog(
     skill_client: AsyncKittyCAD, httpx_mock: HTTPXMock, status: int
 ) -> None:
     httpx_mock.add_response(status_code=status)
-    response = await mcp.call_tool("list_org_skills", arguments={})
-    assert isinstance(response, CallToolResult)
-    assert response.structured_content is not None
-    result = response.structured_content["result"]
-    assert isinstance(result, str)
-    assert result.startswith("There was an error listing org skills")
+    with pytest.raises(ToolError, match="error listing org skills"):
+        await mcp.call_tool("list_org_skills", arguments={})
     assert len(httpx_mock.get_requests()) == 1
 
 
@@ -216,10 +201,6 @@ async def test_list_org_skills_empty_body_is_not_a_complete_catalog(
     if continuation:
         httpx_mock.add_response(json={"items": org_skills[:1], "next_page": "next"})
     httpx_mock.add_response(status_code=status)
-    response = await mcp.call_tool("list_org_skills", arguments={})
-    assert isinstance(response, CallToolResult)
-    assert response.structured_content is not None
-    result = response.structured_content["result"]
-    assert isinstance(result, str)
-    assert result.startswith("There was an error listing org skills")
+    with pytest.raises(ToolError, match="error listing org skills"):
+        await mcp.call_tool("list_org_skills", arguments={})
     assert len(httpx_mock.get_requests()) == (2 if continuation else 1)
