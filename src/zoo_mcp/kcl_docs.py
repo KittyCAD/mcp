@@ -238,6 +238,14 @@ class _MarkdownSection:
     heading_tokens: set[str] = field(default_factory=set)
     tokens: set[str] = field(default_factory=set)
 
+    @property
+    def full_size(self) -> int:
+        """Count the heading and all blocks with the blank lines between them."""
+        size = len(self.heading_source)
+        for block in self.blocks:
+            size += len(block.text) + (2 if size else 0)
+        return size
+
 
 @dataclass
 class _ParsedDoc:
@@ -409,11 +417,15 @@ def lookup_docs(query: str, max_results: int = 3, max_chars: int = 3000) -> dict
             candidates.append((score, path, parsed))
     candidates.sort(key=lambda item: (tuple(-n for n in item[0]), item[1]))
     selected = candidates[:max_results]
+    all_fit = (
+        sum(section.full_size for _, _, doc in selected for section in doc.sections)
+        <= max_chars
+    )
     results = []
     remaining = max_chars
     for position, (_, path, parsed) in enumerate(selected):
         # Share the remaining budget so the first long page cannot hide alternatives.
-        budget = remaining // (len(selected) - position)
+        budget = remaining if all_fit else remaining // (len(selected) - position)
         ranked = sorted(
             enumerate(parsed.sections),
             key=lambda item: (
