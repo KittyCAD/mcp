@@ -398,6 +398,8 @@ def _parse_unit(value: str, mapping: dict[str, _T], unit_type_name: str) -> _T:
 
 def _normalize_ext(ext: str) -> str:
     """Map a file extension without its leading dot to the SDK format name."""
+    if not ext:
+        raise ValueError("The CAD filename needs a file extension.")
     ext_lower = ext.lower()
     return _EXT_ALIASES.get(ext_lower, ext_lower)
 
@@ -929,7 +931,7 @@ async def zoo_calculate_center_of_mass(
     async with aiofiles.open(file_path, "rb") as inp:
         data = await inp.read()
 
-    src_format = FileImportFormat(_normalize_ext(file_path.suffix.split(".")[1]))
+    src_format = FileImportFormat(_normalize_ext(file_path.suffix[1:]))
 
     async with _new_zoo_client() as client:
         result = await client.file.create_file_center_of_mass(
@@ -980,7 +982,7 @@ async def zoo_calculate_mass(
     async with aiofiles.open(file_path, "rb") as inp:
         data = await inp.read()
 
-    src_format = FileImportFormat(_normalize_ext(file_path.suffix.split(".")[1]))
+    src_format = FileImportFormat(_normalize_ext(file_path.suffix[1:]))
 
     async with _new_zoo_client() as client:
         result = await client.file.create_file_mass(
@@ -1024,7 +1026,7 @@ async def zoo_calculate_surface_area(file_path: Path | str, unit_area: str) -> f
     async with aiofiles.open(file_path, "rb") as inp:
         data = await inp.read()
 
-    src_format = FileImportFormat(_normalize_ext(file_path.suffix.split(".")[1]))
+    src_format = FileImportFormat(_normalize_ext(file_path.suffix[1:]))
 
     async with _new_zoo_client() as client:
         result = await client.file.create_file_surface_area(
@@ -1068,7 +1070,7 @@ async def zoo_calculate_volume(file_path: Path | str, unit_vol: str) -> float:
     async with aiofiles.open(file_path, "rb") as inp:
         data = await inp.read()
 
-    src_format = FileImportFormat(_normalize_ext(file_path.suffix.split(".")[1]))
+    src_format = FileImportFormat(_normalize_ext(file_path.suffix[1:]))
 
     async with _new_zoo_client() as client:
         result = await client.file.create_file_volume(
@@ -1243,7 +1245,7 @@ async def zoo_calculate_cad_physical_properties(
     async with aiofiles.open(file_path, "rb") as inp:
         data = await inp.read()
 
-    normalized_ext = _normalize_ext(file_path.suffix.split(".")[1])
+    normalized_ext = _normalize_ext(file_path.suffix[1:])
     src_format = FileImportFormat(normalized_ext)
     deadline = monotonic() + FILE_API_CALL_TIMEOUT
 
@@ -1514,7 +1516,7 @@ async def zoo_calculate_bounding_box_cad(
     async with aiofiles.open(file_path, "rb") as inp:
         data = await inp.read()
 
-    normalized_ext = _normalize_ext(file_path.suffix.split(".")[1])
+    normalized_ext = _normalize_ext(file_path.suffix[1:])
 
     # If the file is already STL, parse it directly
     if normalized_ext == "stl":
