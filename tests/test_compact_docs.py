@@ -116,6 +116,24 @@ def test_one_budget_preserves_fences(docs, budget):
         assert any(page["truncated"] for page in result["results"])
 
 
+@pytest.mark.parametrize("budget", [46, 47, 48])
+@pytest.mark.parametrize("description", ["Use a circle.", "Draw a circle."])
+def test_share_budget_only_when_pages_do_not_fit(monkeypatch, budget, description):
+    circle = "# circle\n\nDraw a circle."
+    sketch = f"# Sketch\n\n{description}"
+    pages = {"docs/kcl-std/functions/circle": circle, "docs/kcl-lang/sketch": sketch}
+    monkeypatch.setattr(KCLDocs, "_instance", KCLDocs(docs=pages))
+
+    first, second = lookup_docs("circle", max_results=2, max_chars=budget)["results"]
+    both_fit = len(circle) + len(sketch) <= budget
+    assert first["sections"] == (
+        [{"heading": "circle", "content": circle}] if both_fit else []
+    )
+    assert first["truncated"] == (not both_fit)
+    assert second["sections"] == [{"heading": "Sketch", "content": sketch}]
+    assert not second["truncated"]
+
+
 def test_fenced_headings_and_oversized_example(monkeypatch):
     content = (
         "# extrude\n\nShort description.\n\n~~~kcl\n# not a heading\n"
