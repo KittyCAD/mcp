@@ -127,6 +127,40 @@ async def populated_modeling_session(cube_kcl: str):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "tool, options",
+    [
+        ("calculate_center_of_mass", {"unit_length": "mm"}),
+        ("calculate_mass", {"unit_mass": "g", "unit_density": "kg:m3", "density": 1}),
+        ("calculate_surface_area", {"unit_area": "mm2"}),
+        ("calculate_volume", {"unit_volume": "cm3"}),
+        (
+            "calculate_cad_physical_properties",
+            {
+                "unit_length": "mm",
+                "unit_mass": "g",
+                "unit_density": "kg:m3",
+                "density": 1,
+                "unit_area": "mm2",
+                "unit_volume": "cm3",
+            },
+        ),
+        ("calculate_bounding_box_cad", {}),
+    ],
+)
+async def test_cad_measurements_require_a_file_extension(
+    monkeypatch, tmp_path, tool, options
+):
+    part = tmp_path / "part"
+    part.touch()
+    client = MagicMock()
+    monkeypatch.setattr(zoo_mcp.zoo_tools, "_new_zoo_client", client)
+    with pytest.raises(ToolError, match="The CAD filename needs a file extension"):
+        await mcp.call_tool(tool, arguments={"input_file": str(part), **options})
+    client.assert_not_called()
+
+
+@pytest.mark.asyncio
 async def test_calculate_center_of_mass(cube_stl: str):
     response = await mcp.call_tool(
         "calculate_center_of_mass",
